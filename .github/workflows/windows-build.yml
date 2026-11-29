@@ -1,5 +1,8 @@
 name: Windows desktop build
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [main]
@@ -29,3 +32,12 @@ jobs:
           name: premium-iptv-windows
           path: release/*.exe
           if-no-files-found: error
+
+      - name: Publish test release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: test-v1.0.2
+          name: Premium IPTV v1.0.2 - Test
+          prerelease: true
+          generate_release_notes: true
+          files: release/*.exe
