@@ -203,10 +203,10 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       setQualityLabel('Auto');
       setSubtitleLabel('Off');
 
-      const video = videoRef.current;
-      if (video) {
-        video.muted = false;
-        try { await video.play(); }
+      const playbackVideo = videoRef.current;
+      if (playbackVideo) {
+        playbackVideo.muted = false;
+        try { await playbackVideo.play(); }
         catch { setNeedsPlay(true); }
       }
       setIsLoading(false);
