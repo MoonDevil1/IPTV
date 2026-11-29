@@ -4,7 +4,8 @@ import shaka from 'shaka-player/dist/shaka-player.ui.js';
 import 'shaka-player/dist/controls.css';
 import { Channel } from '../utils/m3uParser';
 import { fetchEPG, EPGData } from '../utils/epg';
-import { resolveStream, buildClearKeyConfig } from '../utils/liveTgProvider';
+import { resolveStream } from '../utils/liveTgProvider';
+import { buildShakaDrmConfig } from '../utils/streamDrm';
 
 interface PlayerViewProps {
   channel: Channel;
@@ -126,24 +127,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       const streamHeaders = { ...(channel.headers || {}), ...(resolved?.headers || {}) };
       headersRef.current = streamHeaders;
 
-      const drmConfig: Record<string, any> = {};
-      if (resolved?.drm) {
-        if (resolved.drm.type === 'clearkey') {
-          const clearKeys = buildClearKeyConfig(resolved.drm);
-          if (Object.keys(clearKeys).length) drmConfig.clearKeys = clearKeys;
-        } else if (resolved.drm.licenseServer) {
-          const scheme = resolved.drm.type === 'playready'
-            ? 'com.microsoft.playready'
-            : resolved.drm.type === 'fairplay'
-              ? 'com.apple.fps'
-              : 'com.widevine.alpha';
-          drmConfig.servers = { [scheme]: resolved.drm.licenseServer };
-          if (resolved.drm.headers) {
-            drmConfig.advanced = { [scheme]: { headers: resolved.drm.headers } };
-          }
-        }
-      } else if (channel.licenseKey) {
-        // Preserve support for legacy M3U KODIPROP ClearKey values.
+      const drmConfig = await buildShakaDrmConfig(resolved?.drm);
+      if (request !== requestRef.current) return;
+      if (!resolved?.drm && channel.licenseKey) {
         const clearKeys: Record<string, string> = {};
         try {
           const parsed = JSON.parse(channel.licenseKey);
