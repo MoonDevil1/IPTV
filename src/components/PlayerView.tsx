@@ -119,6 +119,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
         channel.url,
         channel.name,
         channel.tvgId,
+        channel.apiChannelId,
       );
       if (request !== requestRef.current) return;
 
