@@ -34,7 +34,7 @@ function stableId(tvgId: string, name: string, url: string): string {
 }
 
 export function parseM3U(content: string): Channel[] {
-  const lines = content.replace(/^\\uFEFF/, '').split(/\\r?\\n/);
+  const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/);
   const channels: Channel[] = [];
   let current: Partial<Channel> | null = null;
 
@@ -111,15 +111,15 @@ export function parseM3U(content: string): Channel[] {
     if (line.startsWith('#')) continue;
 
     const url = line;
-    const inferredType = /\\.m3u8(?:$|[?#])/i.test(url) ? 'hls'
-      : /\\.mpd(?:$|[?#])/i.test(url) ? 'mpd'
-      : /\\.m4v?(?:$|[?#])/i.test(url) ? 'mp4' : '';
+    const inferredType = /\.m3u8(?:$|[?#])/i.test(url) ? 'hls'
+      : /\.mpd(?:$|[?#])/i.test(url) ? 'mpd'
+      : /\.m4v?(?:$|[?#])/i.test(url) ? 'mp4' : '';
     try {
       const parsedUrl = new URL(url);
       current.apiChannelId = parsedUrl.searchParams.get('id') || parsedUrl.searchParams.get('channelId')
         || parsedUrl.searchParams.get('cid') || current.tvgId || undefined;
       if (!current.apiChannelId) {
-        current.apiChannelId = parsedUrl.pathname.match(/\\/(?:channels|watch|embed|stream)\\/([a-z0-9-]+)\\/?$/i)?.[1];
+        current.apiChannelId = parsedUrl.pathname.match(/\/(?:channels|watch|embed|stream)\/([a-z0-9-]+)\/?$/i)?.[1];
       }
     } catch {
       current.apiChannelId = current.tvgId || undefined;
