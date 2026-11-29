@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
-import { ArrowLeft, List, Settings, Maximize, X } from 'lucide-react';
+import { useState, useEffect, useRef, useMemo } from 'react';
+import { ArrowLeft, List, Settings, Maximize, X, Search, Star, Play, Loader2, AlertCircle } from 'lucide-react';
 import shaka from 'shaka-player/dist/shaka-player.ui.js';
 import 'shaka-player/dist/controls.css';
 import { Channel } from '../utils/m3uParser';
@@ -19,85 +19,126 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   const [audioLabel, setAudioLabel] = useState('Auto');
   const [qualityLabel, setQualityLabel] = useState('Auto');
   const [subtitleLabel, setSubtitleLabel] = useState('Off');
+  const [playbackError, setPlaybackError] = useState('');
+  const [isLoading, setIsLoading] = useState(true);
+  const [needsPlay, setNeedsPlay] = useState(false);
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('All');
+  const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('iptv_favorites') || '[]'); } catch { return []; }
+  });
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerRef = useRef<shaka.Player | null>(null);
+  const requestRef = useRef(0);
+
+  const categories = useMemo(() => ['All', ...Array.from(new Set(channels.map(ch => ch.category || 'Uncategorized'))).sort()], [channels]);
+  const visibleChannels = useMemo(() => channels.filter(ch =>
+    (category === 'All' || (ch.category || 'Uncategorized') === category) &&
+    (!favoriteOnly || favorites.includes(ch.id)) &&
+    (!search || ch.name.toLowerCase().includes(search.toLowerCase()))
+  ), [channels, category, favoriteOnly, favorites, search]);
+
+  useEffect(() => { localStorage.setItem('iptv_favorites', JSON.stringify(favorites)); }, [favorites]);
 
   useEffect(() => {
-    if (channel.tvgId) {
-      fetchEPG(channel.tvgId).then(setEpgData);
-      const interval = setInterval(() => fetchEPG(channel.tvgId).then(setEpgData), 300000);
-      return () => clearInterval(interval);
-    }
+    if (!channel.tvgId) { setEpgData(null); return; }
+    let active = true;
+    const load = () => fetchEPG(channel.tvgId).then(data => { if (active) setEpgData(data); }).catch(() => {});
+    load();
+    const interval = window.setInterval(load, 300000);
+    return () => { active = false; window.clearInterval(interval); };
   }, [channel.tvgId]);
 
   useEffect(() => {
-    initPlayer();
-    return () => {
-      if (playerRef.current) {
-        playerRef.current.destroy();
+    let disposed = false;
+    const setup = async () => {
+      if (!videoRef.current || !shaka.Player.isBrowserSupported()) {
+        setPlaybackError('This device does not support the required video playback engine.');
+        setIsLoading(false);
+        return;
       }
+      shaka.polyfill.installAll();
+      const player = new shaka.Player(videoRef.current);
+      playerRef.current = player;
+      player.addEventListener('error', (event: any) => {
+        const detail = event.detail;
+        console.error('Shaka playback error:', detail);
+        setPlaybackError(detail?.message || detail?.code ? `Playback error ${detail.code || ''}: ${detail.message || 'Unable to decode this stream'}` : 'The stream could not be played.');
+        setIsLoading(false);
+      });
+      player.addEventListener('buffering', (event: any) => setIsLoading(Boolean(event.buffering)));
+      const video = videoRef.current;
+      if (video.parentElement) {
+        const ui = new shaka.ui.Overlay(player, video.parentElement, video);
+        ui.configure({ addSeekBar: false, controlPanelElements: ['play_pause', 'mute', 'volume', 'fullscreen'] });
+      }
+      if (!disposed) await loadStream(player);
+    };
+    setup().catch(error => {
+      console.error('Player initialization failed:', error);
+      setPlaybackError(error instanceof Error ? error.message : 'Player initialization failed.');
+      setIsLoading(false);
+    });
+    return () => {
+      disposed = true;
+      requestRef.current++;
+      const player = playerRef.current;
+      playerRef.current = null;
+      if (player) player.destroy();
     };
   }, []);
 
   useEffect(() => {
-    if (playerRef.current && channel.url) {
-      playStream();
-    }
-  }, [channel]);
-
-  const initPlayer = async () => {
-    if (!videoRef.current) return;
-
-    shaka.polyfill.installAll();
-    
-    if (shaka.Player.isBrowserSupported()) {
-      const player = new shaka.Player(videoRef.current);
-      playerRef.current = player;
-      
-      // Initialize UI
-      const ui = new shaka.ui.Overlay(player, videoRef.current.parentElement!, videoRef.current);
-      ui.configure({
-        addSeekBar: false,
-        controlPanelElements: ['play_pause', 'mute', 'volume', 'fullscreen'],
-      });
-
-      playStream();
-    }
-  };
-
-  const playStream = async () => {
-    if (!playerRef.current) return;
-
     const player = playerRef.current;
+    if (player && channel.url) loadStream(player);
+  }, [channel.id, channel.url]);
 
-    // Kodi ClearKey values are key-id:key pairs. Accept JSON maps as well.
-    const clearKeys: Record<string, string> = {};
-    if (channel.licenseKey) {
-      try {
-        const parsed = JSON.parse(channel.licenseKey);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          Object.assign(clearKeys, parsed);
-        }
-      } catch {
-        channel.licenseKey.split(',').forEach(pair => {
-          const separator = pair.indexOf(':');
-          if (separator > 0) {
-            const keyId = pair.slice(0, separator).trim();
-            const key = pair.slice(separator + 1).trim();
-            if (keyId && key) clearKeys[keyId] = key;
-          }
-        });
-      }
-    }
-
+  const loadStream = async (player: shaka.Player) => {
+    const request = ++requestRef.current;
+    setPlaybackError('');
+    setIsLoading(true);
+    setNeedsPlay(false);
     try {
-      player.configure({ drm: { clearKeys }, abr: { enabled: true } });
+      const clearKeys: Record<string, string> = {};
+      if (channel.licenseKey) {
+        try {
+          const parsed = JSON.parse(channel.licenseKey);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) Object.assign(clearKeys, parsed);
+        } catch {
+          channel.licenseKey.split(',').forEach(pair => {
+            const separator = pair.indexOf(':');
+            if (separator > 0) clearKeys[pair.slice(0, separator).trim()] = pair.slice(separator + 1).trim();
+          });
+        }
+      }
+      await player.unload().catch(() => {});
+      if (request !== requestRef.current) return;
+      player.configure({
+        drm: { clearKeys },
+        abr: { enabled: true },
+        streaming: { bufferingGoal: 20, rebufferingGoal: 2, bufferBehind: 30 }
+      });
       await player.load(channel.url);
+      if (request !== requestRef.current) return;
       setAudioLabel('Auto');
       setQualityLabel('Auto');
       setSubtitleLabel('Off');
-    } catch (error) {
+      const video = videoRef.current;
+      if (video) {
+        video.muted = false;
+        try { await video.play(); }
+        catch {
+          setNeedsPlay(true);
+        }
+      }
+      setIsLoading(false);
+    } catch (error: any) {
+      if (request !== requestRef.current) return;
       console.error('Error loading stream:', error);
+      const code = error?.code ? ` (Shaka code ${error.code})` : '';
+      setPlaybackError((error?.message || 'The stream failed to load.') + code);
+      setIsLoading(false);
     }
   };
 
@@ -107,8 +148,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
     const tracks = player.getAudioLanguagesAndRoles?.() || [];
     const languages = Array.from(new Set(tracks.map((track: any) => track.language).filter(Boolean)));
     if (!languages.length) return;
-    const currentIndex = languages.indexOf(audioLabel);
-    const next = languages[(currentIndex + 1) % languages.length];
+    const next = languages[(languages.indexOf(audioLabel) + 1) % languages.length];
     player.selectAudioLanguage(next);
     setAudioLabel(next);
   };
@@ -119,9 +159,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
     const tracks = player.getVariantTracks?.() || [];
     const heights = Array.from(new Set(tracks.map((track: any) => track.height).filter(Boolean))).sort((a: any, b: any) => b - a);
     if (!heights.length) return;
-    const currentHeight = Number.parseInt(qualityLabel, 10);
-    const currentIndex = heights.indexOf(currentHeight);
-    const nextHeight = heights[(currentIndex + 1) % heights.length];
+    const nextHeight = heights[(heights.indexOf(Number.parseInt(qualityLabel, 10)) + 1) % heights.length];
     const track = tracks.find((item: any) => item.height === nextHeight);
     if (track) {
       player.configure({ abr: { enabled: false } });
@@ -134,178 +172,80 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
     const player = playerRef.current;
     if (!player) return;
     const tracks = player.getTextTracks?.() || [];
-    if (!tracks.length) return;
     if (subtitleLabel !== 'Off') {
       player.setTextTrackVisibility(false);
       setSubtitleLabel('Off');
-      return;
+    } else if (tracks.length) {
+      player.selectTextTrack(tracks[0]);
+      player.setTextTrackVisibility(true);
+      setSubtitleLabel(tracks[0].language || tracks[0].label || 'On');
     }
-    const track = tracks[0];
-    player.selectTextTrack(track);
-    player.setTextTrackVisibility(true);
-    setSubtitleLabel(track.language || track.label || 'On');
   };
 
   const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen();
-    } else {
-      document.exitFullscreen();
-    }
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    else document.exitFullscreen().catch(() => {});
   };
-
-  const formatTime = (timestamp: number) => {
-    return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  };
+  const formatTime = (timestamp: number) => new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
   return (
     <div className="h-full w-full flex flex-col bg-black relative">
-      {/* Top Bar */}
       <div className="absolute top-0 left-0 right-0 h-16 bg-zinc-950/80 backdrop-blur-md border-b border-white/5 z-30 flex items-center justify-between px-6">
-        <button onClick={onBack} className="btn-icon flex items-center gap-2 px-3 py-2 rounded-md text-zinc-400 hover:text-white">
-          <ArrowLeft size={18} />
-          <span className="text-sm font-medium">Back</span>
-        </button>
-
-        <div className="flex items-center gap-3 absolute left-1/2 -translate-x-1/2">
-          <img
-            src={channel.logo}
-            alt=""
-            className="w-8 h-8 rounded bg-zinc-900 object-contain p-1 border border-zinc-800"
-            onError={e => (e.currentTarget.src = 'https://via.placeholder.com/32?text=TV')}
-          />
-          <span className="text-sm font-semibold text-zinc-100 tracking-tight hidden sm:block">
-            {channel.name}
-          </span>
+        <button onClick={onBack} className="btn-icon flex items-center gap-2 px-3 py-2 rounded-md text-zinc-400 hover:text-white"><ArrowLeft size={18} /><span className="text-sm font-medium">Back</span></button>
+        <div className="flex items-center gap-3 absolute left-1/2 -translate-x-1/2 min-w-0 max-w-[45%]">
+          {channel.logo && <img src={channel.logo} alt="" className="w-8 h-8 rounded bg-zinc-900 object-contain p-1 border border-zinc-800" onError={e => { e.currentTarget.style.display = 'none'; }} />}
+          <span className="text-sm font-semibold text-zinc-100 tracking-tight truncate hidden sm:block">{channel.name}</span>
         </div>
-
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setIsPlaylistOpen(!isPlaylistOpen)}
-            className="btn-icon p-2 rounded-md text-zinc-400 hover:text-white"
-            title="Show Playlist"
-          >
-            <List size={18} />
-          </button>
-
+          <button onClick={() => setIsPlaylistOpen(!isPlaylistOpen)} className="btn-icon p-2 rounded-md text-zinc-400 hover:text-white" title="Channels, categories and favourites"><List size={18} /></button>
           <div className="relative">
-            <button
-              onClick={() => setIsSettingsOpen(!isSettingsOpen)}
-              className="btn-icon p-2 rounded-md text-zinc-400 hover:text-white"
-              title="Settings"
-            >
-              <Settings size={18} />
-            </button>
-
-            {isSettingsOpen && (
-              <div className="absolute right-0 top-full mt-2 w-56 bg-zinc-900 border border-zinc-800 rounded-lg shadow-2xl py-1 z-50">
-                <div className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-zinc-800 mb-1">
-                  Playback
-                </div>
-                <button onClick={cycleAudio} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center justify-between group">
-                  Audio <span className="text-xs text-zinc-500 group-hover:text-zinc-300">{audioLabel}</span>
-                </button>
-                <button onClick={cycleQuality} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center justify-between group">
-                  Quality <span className="text-xs text-zinc-500 group-hover:text-zinc-300">{qualityLabel}</span>
-                </button>
-                <button onClick={toggleSubtitles} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center justify-between group">
-                  Subtitles <span className="text-xs text-zinc-500 group-hover:text-zinc-300">{subtitleLabel}</span>
-                </button>
-                <div className="border-t border-zinc-800 my-1"></div>
-                <button
-                  onClick={toggleFullscreen}
-                  className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center gap-2"
-                >
-                  <Maximize size={14} /> Fullscreen
-                </button>
-              </div>
-            )}
+            <button onClick={() => setIsSettingsOpen(!isSettingsOpen)} className="btn-icon p-2 rounded-md text-zinc-400 hover:text-white" title="Settings"><Settings size={18} /></button>
+            {isSettingsOpen && <div className="absolute right-0 top-full mt-2 w-56 bg-zinc-900 border border-zinc-800 rounded-lg shadow-2xl py-1 z-50">
+              <div className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-zinc-800 mb-1">Playback</div>
+              <button onClick={cycleAudio} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 flex justify-between">Audio <span className="text-xs text-zinc-500">{audioLabel}</span></button>
+              <button onClick={cycleQuality} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 flex justify-between">Quality <span className="text-xs text-zinc-500">{qualityLabel}</span></button>
+              <button onClick={toggleSubtitles} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 flex justify-between">Subtitles <span className="text-xs text-zinc-500">{subtitleLabel}</span></button>
+              <div className="border-t border-zinc-800 my-1" />
+              <button onClick={toggleFullscreen} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 flex items-center gap-2"><Maximize size={14} /> Fullscreen</button>
+            </div>}
           </div>
-
-          <button
-            onClick={toggleFullscreen}
-            className="btn-icon p-2 rounded-md text-zinc-400 hover:text-white"
-            title="Fullscreen"
-          >
-            <Maximize size={18} />
-          </button>
+          <button onClick={toggleFullscreen} className="btn-icon p-2 rounded-md text-zinc-400 hover:text-white" title="Fullscreen"><Maximize size={18} /></button>
         </div>
       </div>
 
-      {/* Video Area */}
-      <div className="flex-1 video-area flex items-center justify-center relative">
-        <video ref={videoRef} className="w-full h-full" />
-
-        {/* EPG Overlay */}
-        {epgData?.current && (
-          <div className="absolute bottom-6 left-6 right-6 z-20 pointer-events-none">
-            <div className="bg-zinc-950/90 backdrop-blur-md border border-zinc-800 rounded-lg p-4 shadow-2xl pointer-events-auto max-w-2xl mx-auto">
-              <div className="flex items-center gap-4 mb-3">
-                <span className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-red-500/10 border border-red-500/20 text-red-400 text-[10px] font-semibold uppercase tracking-wider">
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse"></span>
-                  Live
-                </span>
-                <span className="text-xs font-mono text-zinc-500 tabular-nums">
-                  {formatTime(epgData.current.start)} - {formatTime(epgData.current.stop)}
-                </span>
-              </div>
-              <div className="h-1 progress-track rounded-full overflow-hidden mb-3">
-                <div
-                  className="h-full progress-fill rounded-full"
-                  style={{ width: `${epgData.progress}%` }}
-                ></div>
-              </div>
-              <div className="text-sm font-medium text-zinc-100">{epgData.current.title}</div>
-              {epgData.next && (
-                <div className="text-xs text-zinc-500 mt-1">
-                  Up next: {epgData.next.title} at {formatTime(epgData.next.start)}
-                </div>
-              )}
-            </div>
+      <div className="flex-1 video-area flex items-center justify-center relative min-h-0">
+        <video ref={videoRef} className="w-full h-full object-contain" playsInline autoPlay />
+        {(isLoading || playbackError || needsPlay) && <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 p-6 text-center">
+          <div className="max-w-lg">
+            {isLoading ? <><Loader2 className="mx-auto mb-3 animate-spin text-zinc-300" size={30} /><p className="text-sm text-zinc-200">Connecting to {channel.name}…</p></> :
+              needsPlay ? <button onClick={() => { videoRef.current?.play().then(() => setNeedsPlay(false)).catch(() => setPlaybackError('Playback was blocked by the system.')); }} className="inline-flex items-center gap-2 rounded-md bg-white px-4 py-2 text-sm font-semibold text-black"><Play size={16} /> Play stream</button> :
+              <><AlertCircle className="mx-auto mb-3 text-red-400" size={30} /><p className="text-sm font-semibold text-white">Unable to play this channel</p><p className="mt-2 break-words text-xs text-zinc-400">{playbackError}</p><button onClick={() => playerRef.current && loadStream(playerRef.current)} className="mt-4 rounded-md border border-zinc-700 px-4 py-2 text-xs text-zinc-200 hover:bg-zinc-800">Retry</button></>}
           </div>
-        )}
+        </div>}
+        {epgData?.current && !playbackError && !isLoading && <div className="absolute bottom-6 left-6 right-6 z-10 pointer-events-none"><div className="bg-zinc-950/90 backdrop-blur-md border border-zinc-800 rounded-lg p-4 shadow-2xl pointer-events-auto max-w-2xl mx-auto">
+          <div className="flex items-center gap-4 mb-3"><span className="px-2 py-0.5 rounded bg-red-500/10 border border-red-500/20 text-red-400 text-[10px] font-semibold uppercase">Live</span><span className="text-xs font-mono text-zinc-500">{formatTime(epgData.current.start)} - {formatTime(epgData.current.stop)}</span></div>
+          <div className="h-1 progress-track rounded-full overflow-hidden mb-3"><div className="h-full progress-fill rounded-full" style={{ width: `${epgData.progress}%` }} /></div>
+          <div className="text-sm font-medium text-zinc-100">{epgData.current.title}</div>
+          {epgData.next && <div className="text-xs text-zinc-500 mt-1">Up next: {epgData.next.title} at {formatTime(epgData.next.start)}</div>}
+        </div></div>}
       </div>
 
-      {/* Slide-over Playlist Panel */}
-      <div
-        className={`slide-panel ${isPlaylistOpen ? 'open' : 'closed'} absolute top-0 right-0 bottom-0 w-80 bg-zinc-950/95 backdrop-blur-xl border-l border-zinc-800 z-40 flex flex-col shadow-2xl`}
-      >
-        <div className="h-16 border-b border-zinc-800 flex items-center justify-between px-4 flex-shrink-0">
-          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Channels</span>
-          <button
-            onClick={() => setIsPlaylistOpen(false)}
-            className="btn-icon p-1.5 rounded text-zinc-400 hover:text-white"
-          >
-            <X size={18} />
-          </button>
+      <div className={`slide-panel ${isPlaylistOpen ? 'open' : 'closed'} absolute top-0 right-0 bottom-0 w-80 max-w-[90vw] bg-zinc-950/95 backdrop-blur-xl border-l border-zinc-800 z-40 flex flex-col shadow-2xl`}>
+        <div className="h-16 border-b border-zinc-800 flex items-center justify-between px-4 flex-shrink-0"><span className="text-xs font-semibold uppercase tracking-wider text-zinc-300">Browse channels</span><button onClick={() => setIsPlaylistOpen(false)} className="btn-icon p-1.5 rounded text-zinc-400 hover:text-white"><X size={18} /></button></div>
+        <div className="p-3 border-b border-zinc-800 space-y-3">
+          <div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search channels" className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-zinc-600" /></div>
+          <div className="flex gap-2"><button onClick={() => setFavoriteOnly(false)} className={`rounded px-3 py-1.5 text-xs ${!favoriteOnly ? 'bg-zinc-700 text-white' : 'bg-zinc-900 text-zinc-400'}`}>All channels</button><button onClick={() => setFavoriteOnly(true)} className={`inline-flex items-center gap-1 rounded px-3 py-1.5 text-xs ${favoriteOnly ? 'bg-zinc-700 text-white' : 'bg-zinc-900 text-zinc-400'}`}><Star size={12} /> Favourites</button></div>
+          <select value={category} onChange={e => setCategory(e.target.value)} className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200 outline-none"><option value="All">All categories</option>{categories.slice(1).map(item => <option key={item} value={item}>{item}</option>)}</select>
         </div>
         <div className="flex-1 overflow-y-auto p-2">
-          {channels.map(ch => (
-            <div
-              key={ch.id}
-              onClick={() => {
-                onChannelChange(ch);
-                setIsPlaylistOpen(false);
-              }}
-              className={`channel-row flex items-center gap-3 px-3 py-2.5 rounded cursor-pointer ${
-                channel.id === ch.id ? 'active' : 'border-l-2 border-transparent'
-              }`}
-            >
-              <img
-                src={ch.logo}
-                alt=""
-                className="w-8 h-8 rounded bg-zinc-900 object-contain p-1 border border-zinc-800 flex-shrink-0"
-                onError={e => (e.currentTarget.src = 'https://via.placeholder.com/32?text=TV')}
-              />
-              <div className="flex-1 min-w-0">
-                <div className={`text-sm font-medium ${channel.id === ch.id ? 'text-white' : 'text-zinc-300'} truncate`}>
-                  {ch.name}
-                </div>
-                <div className="text-xs text-zinc-500 truncate">{ch.category}</div>
-              </div>
-              {channel.id === ch.id && <div className="w-1.5 h-1.5 rounded-full bg-white flex-shrink-0"></div>}
-            </div>
-          ))}
+          {visibleChannels.map(ch => <div key={ch.id} className={`channel-row flex items-center gap-3 px-3 py-2.5 rounded ${channel.id === ch.id ? 'active' : 'border-l-2 border-transparent'}`}>
+            <button onClick={() => { onChannelChange(ch); setIsPlaylistOpen(false); }} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+              {ch.logo ? <img src={ch.logo} alt="" className="w-8 h-8 rounded bg-zinc-900 object-contain p-1 border border-zinc-800 flex-shrink-0" onError={e => { e.currentTarget.style.visibility = 'hidden'; }} /> : <div className="w-8 h-8 rounded bg-zinc-900 border border-zinc-800 flex-shrink-0" />}
+              <span className="min-w-0 flex-1"><span className={`block truncate text-sm font-medium ${channel.id === ch.id ? 'text-white' : 'text-zinc-300'}`}>{ch.name}</span><span className="block truncate text-xs text-zinc-500">{ch.category}</span></span>
+            </button>
+            <button onClick={() => setFavorites(current => current.includes(ch.id) ? current.filter(id => id !== ch.id) : [...current, ch.id])} className={favorites.includes(ch.id) ? 'text-yellow-400' : 'text-zinc-600 hover:text-yellow-400'} title="Toggle favourite"><Star size={15} fill={favorites.includes(ch.id) ? 'currentColor' : 'none'} /></button>
+          </div>)}
+          {!visibleChannels.length && <p className="px-3 py-8 text-center text-xs text-zinc-500">No channels found.</p>}
         </div>
       </div>
     </div>
