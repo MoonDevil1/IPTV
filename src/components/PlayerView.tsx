@@ -16,6 +16,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   const [epgData, setEpgData] = useState<EPGData | null>(null);
   const [isPlaylistOpen, setIsPlaylistOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [audioLabel, setAudioLabel] = useState('Auto');
+  const [qualityLabel, setQualityLabel] = useState('Auto');
+  const [subtitleLabel, setSubtitleLabel] = useState('Off');
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerRef = useRef<shaka.Player | null>(null);
 
@@ -67,23 +70,80 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
 
     const player = playerRef.current;
 
-    // Configure DRM if needed
+    // Kodi ClearKey values are key-id:key pairs. Accept JSON maps as well.
+    const clearKeys: Record<string, string> = {};
     if (channel.licenseKey) {
-      const clearKeys: Record<string, string> = {};
-      channel.licenseKey.split(',').forEach(pair => {
-        const parts = pair.split(':');
-        if (parts.length === 2) {
-          clearKeys[parts[1]] = parts[0];
+      try {
+        const parsed = JSON.parse(channel.licenseKey);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          Object.assign(clearKeys, parsed);
         }
-      });
-      player.configure({ drm: { clearKeys } });
+      } catch {
+        channel.licenseKey.split(',').forEach(pair => {
+          const separator = pair.indexOf(':');
+          if (separator > 0) {
+            const keyId = pair.slice(0, separator).trim();
+            const key = pair.slice(separator + 1).trim();
+            if (keyId && key) clearKeys[keyId] = key;
+          }
+        });
+      }
     }
 
     try {
+      player.configure({ drm: { clearKeys } });
       await player.load(channel.url);
+      setAudioLabel('Auto');
+      setQualityLabel('Auto');
+      setSubtitleLabel('Off');
     } catch (error) {
       console.error('Error loading stream:', error);
     }
+  };
+
+  const cycleAudio = () => {
+    const player = playerRef.current;
+    if (!player) return;
+    const tracks = player.getAudioLanguagesAndRoles?.() || [];
+    const languages = Array.from(new Set(tracks.map((track: any) => track.language).filter(Boolean)));
+    if (!languages.length) return;
+    const currentIndex = languages.indexOf(audioLabel);
+    const next = languages[(currentIndex + 1) % languages.length];
+    player.selectAudioLanguage(next);
+    setAudioLabel(next);
+  };
+
+  const cycleQuality = () => {
+    const player = playerRef.current;
+    if (!player) return;
+    const tracks = player.getVariantTracks?.() || [];
+    const heights = Array.from(new Set(tracks.map((track: any) => track.height).filter(Boolean))).sort((a: any, b: any) => b - a);
+    if (!heights.length) return;
+    const currentHeight = Number.parseInt(qualityLabel, 10);
+    const currentIndex = heights.indexOf(currentHeight);
+    const nextHeight = heights[(currentIndex + 1) % heights.length];
+    const track = tracks.find((item: any) => item.height === nextHeight);
+    if (track) {
+      player.configure({ abr: { enabled: false } });
+      player.selectVariantTrack(track, true);
+      setQualityLabel(nextHeight + 'p');
+    }
+  };
+
+  const toggleSubtitles = () => {
+    const player = playerRef.current;
+    if (!player) return;
+    const tracks = player.getTextTracks?.() || [];
+    if (!tracks.length) return;
+    if (subtitleLabel !== 'Off') {
+      player.setTextTrackVisibility(false);
+      setSubtitleLabel('Off');
+      return;
+    }
+    const track = tracks[0];
+    player.selectTextTrack(track);
+    player.setTextTrackVisibility(true);
+    setSubtitleLabel(track.language || track.label || 'On');
   };
 
   const toggleFullscreen = () => {
@@ -142,14 +202,14 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
                 <div className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-zinc-800 mb-1">
                   Playback
                 </div>
-                <button className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center justify-between group">
-                  Audio <span className="text-xs text-zinc-500 group-hover:text-zinc-300">Auto</span>
+                <button onClick={cycleAudio} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center justify-between group">
+                  Audio <span className="text-xs text-zinc-500 group-hover:text-zinc-300">{audioLabel}</span>
                 </button>
-                <button className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center justify-between group">
-                  Quality <span className="text-xs text-zinc-500 group-hover:text-zinc-300">1080p</span>
+                <button onClick={cycleQuality} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center justify-between group">
+                  Quality <span className="text-xs text-zinc-500 group-hover:text-zinc-300">{qualityLabel}</span>
                 </button>
-                <button className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center justify-between group">
-                  Subtitles <span className="text-xs text-zinc-500 group-hover:text-zinc-300">Off</span>
+                <button onClick={toggleSubtitles} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white flex items-center justify-between group">
+                  Subtitles <span className="text-xs text-zinc-500 group-hover:text-zinc-300">{subtitleLabel}</span>
                 </button>
                 <div className="border-t border-zinc-800 my-1"></div>
                 <button
