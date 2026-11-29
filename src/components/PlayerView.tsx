@@ -113,7 +113,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       const resolved = await resolveStream(
         channel.url,
         channel.name,
-        channel.apiChannelId || channel.tvgId,
+        channel.tvgId,
       );
       if (request !== requestRef.current) return;
 
