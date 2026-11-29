@@ -47,8 +47,9 @@ export async function resolveStream(
   playlistUrl: string,
   channelName: string,
   tvgId: string,
+  apiChannelId?: string,
 ): Promise<ResolvedStream | null> {
-  let apiId = getChannelId(playlistUrl, tvgId, channelName);
+  let apiId = getChannelId(playlistUrl, tvgId, channelName, apiChannelId);
   if (!apiId) return null;
 
   try {
@@ -61,7 +62,7 @@ export async function resolveStream(
       });
       if (catalogueResponse.ok) {
         const catalogue = await catalogueResponse.json() as { channels?: Array<{ id?: string | number; name?: string }> };
-        const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const normalize = (value: string) => value.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]/g, '');
         const match = catalogue.channels?.find(item => normalize(item.name || '') === normalize(channelName));
         if (match?.id !== undefined) apiId = String(match.id);
       }
