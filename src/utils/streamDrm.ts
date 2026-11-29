@@ -22,6 +22,32 @@ function decodeBase64(value: string): Uint8Array {
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 
+/** Parses Kodi ClearKey values in object-map, EME key-array, or KID:KEY form. */
+export function parseClearKeyLicense(value: string): Record<string, string> {
+  const input = value.trim();
+  if (!input) return {};
+  const parsedKeys: Record<string, string> = {};
+  try {
+    const parsed = JSON.parse(input);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      Object.assign(parsedKeys, parsed);
+      if (Array.isArray((parsed as any).keys)) {
+        for (const item of (parsed as any).keys) {
+          if (item?.kid && item?.k) parsedKeys[item.kid] = item.k;
+        }
+      }
+    }
+  } catch {
+    for (const pair of input.split(',')) {
+      const separator = pair.indexOf(':');
+      if (separator > 0) parsedKeys[pair.slice(0, separator).trim()] = pair.slice(separator + 1).trim();
+    }
+  }
+  return Object.fromEntries(Object.entries(parsedKeys)
+    .filter(([kid, key]) => typeof key === 'string' && HEX_KEY.test(kid) && HEX_KEY.test(key))
+    .map(([kid, key]) => [kid.toLowerCase(), key.toLowerCase()]));
+}
+
 /** Maps the provider/Vega DRM contract into Shaka Player's browser DRM config. */
 export async function buildShakaDrmConfig(drm?: StreamDrm): Promise<ShakaDrmConfig> {
   if (!drm) return {};
