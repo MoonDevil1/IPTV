@@ -22,6 +22,49 @@ function decodeBase64(value: string): Uint8Array {
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 
+function clearKeyHex(value: string): string {
+  if (HEX_KEY.test(value)) return value.toLowerCase();
+  try {
+    const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
+    const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
+    return Array.from(binary, character => character.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+  } catch {
+    return '';
+  }
+}
+
+/** Parses Kodi ClearKey values in object-map, EME key-array, or KID:KEY form. */
+export function parseClearKeyLicense(value: string): Record<string, string> {
+  const input = value.trim();
+  if (!input) return {};
+  const parsedKeys: Record<string, string> = {};
+  try {
+    const parsed = JSON.parse(input);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      for (const [kid, key] of Object.entries(parsed)) {
+        if (typeof key === 'string') parsedKeys[kid] = key;
+      }
+      if (Array.isArray((parsed as any).keys)) {
+        for (const item of (parsed as any).keys) {
+          if (typeof item?.kid === 'string' && typeof item?.k === 'string') parsedKeys[item.kid] = item.k;
+        }
+      }
+    }
+  } catch {
+    for (const pair of input.split(',')) {
+      const separator = pair.indexOf(':');
+      if (separator > 0) parsedKeys[pair.slice(0, separator).trim()] = pair.slice(separator + 1).trim();
+    }
+  }
+  const output: Record<string, string> = {};
+  for (const [kid, key] of Object.entries(parsedKeys)) {
+    const hexKid = clearKeyHex(kid);
+    const hexKey = clearKeyHex(key);
+    if (HEX_KEY.test(hexKid) && HEX_KEY.test(hexKey)) output[hexKid] = hexKey;
+  }
+  return output;
+}
+
 /** Maps the provider/Vega DRM contract into Shaka Player's browser DRM config. */
 export async function buildShakaDrmConfig(drm?: StreamDrm): Promise<ShakaDrmConfig> {
   if (!drm) return {};
@@ -38,11 +81,11 @@ export async function buildShakaDrmConfig(drm?: StreamDrm): Promise<ShakaDrmConf
     }
     const keys = { ...(drm.clearKeys || {}) };
     if (drm.keyId && drm.key) keys[drm.keyId] = drm.key;
-    const entries = Object.entries(keys);
-    if (!entries.length || entries.some(([kid, key]) => !HEX_KEY.test(kid) || !HEX_KEY.test(key))) {
-      throw new Error('ClearKey requires 32-character hexadecimal key IDs and keys.');
+    const normalizedKeys = parseClearKeyLicense(JSON.stringify(keys));
+    if (!Object.keys(normalizedKeys).length) {
+      throw new Error('ClearKey requires valid 128-bit key IDs and keys.');
     }
-    config.clearKeys = Object.fromEntries(entries.map(([kid, key]) => [kid.toLowerCase(), key.toLowerCase()]));
+    config.clearKeys = normalizedKeys;
     return config;
   }
 
