@@ -17,8 +17,7 @@ export interface Playlist {
 }
 
 function attribute(line: string, name: string): string {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = line.match(new RegExp('(?:^|\\s)' + escaped + '=["\\']([^"\\']*)["\\']', 'i'));
+  const match = line.match(new RegExp(name + '="([^"]*)"', 'i'));
   return match?.[1]?.trim() || '';
 }
 
@@ -33,7 +32,7 @@ function stableId(tvgId: string, name: string, url: string): string {
 }
 
 export function parseM3U(content: string): Channel[] {
-  const lines = content.replace(/^\\uFEFF/, '').split(/\\r?\\n/);
+  const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/);
   const channels: Channel[] = [];
   let current: Partial<Channel> | null = null;
 
@@ -67,9 +66,9 @@ export function parseM3U(content: string): Channel[] {
     if (line.startsWith('#')) continue;
 
     const url = line;
-    const inferredType = /\\.m3u8(?:$|[?#])/i.test(url) ? 'hls'
-      : /\\.mpd(?:$|[?#])/i.test(url) ? 'mpd' : '';
-    const channel: Channel = {
+    const inferredType = /\.m3u8(?:$|[?#])/i.test(url) ? 'hls'
+      : /\.mpd(?:$|[?#])/i.test(url) ? 'mpd' : '';
+    channels.push({
       id: stableId(current.tvgId || '', current.name || 'Unknown channel', url),
       name: current.name || 'Unknown channel',
       logo: current.logo || '',
@@ -78,8 +77,7 @@ export function parseM3U(content: string): Channel[] {
       tvgId: current.tvgId || '',
       licenseKey: current.licenseKey || null,
       manifestType: current.manifestType || inferredType,
-    };
-    channels.push(channel);
+    });
     current = null;
   }
 
