@@ -55,7 +55,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       playerRef.current = player;
       
       // Initialize UI
-      const ui = new shaka.ui.Overlay(player, videoRef.current, videoRef.current.parentElement!);
+      const ui = new shaka.ui.Overlay(player, videoRef.current.parentElement!, videoRef.current);
       ui.configure({
         addSeekBar: false,
         controlButtons: ['play_pause', 'mute', 'volume', 'fullscreen'],
