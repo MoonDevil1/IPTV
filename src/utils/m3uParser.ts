@@ -94,7 +94,7 @@ export function parseM3U(content: string): Channel[] {
     try {
       const parsedUrl = new URL(url);
       apiChannelId = parsedUrl.searchParams.get('id') || parsedUrl.searchParams.get('channelId') || parsedUrl.searchParams.get('cid') || undefined;
-      if (!apiChannelId) apiChannelId = parsedUrl.pathname.match(/\\/(?:channels|watch|embed|stream)\\/([a-z0-9-]+)\\/?$/i)?.[1];
+      if (!apiChannelId) apiChannelId = parsedUrl.pathname.match(/\/(?:channels|watch|embed|stream)\/([a-z0-9-]+)\/?$/i)?.[1];
     } catch { /* Not an absolute URL. */ }
     if (!apiChannelId) apiChannelId = current.tvgId || undefined;
     channels.push({
