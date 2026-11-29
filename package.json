@@ -33,7 +33,7 @@
     "vite": "^5.4.14",
     "wait-on": "^8.0.1",
     "sharp": "^0.33.5",
-    "png-to-ico": "^2.0.0"
+    "to-ico": "^1.1.5"
   },
   "build": {
     "appId": "com.premiumiptv.desktop",
