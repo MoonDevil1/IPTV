@@ -34,14 +34,37 @@ function stableId(tvgId: string, name: string, url: string): string {
 }
 
 export function parseM3U(content: string): Channel[] {
-  const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const lines = content.replace(/^\\uFEFF/, '').split(/\\r?\\n/);
   const channels: Channel[] = [];
   let current: Partial<Channel> | null = null;
+
+  const finishChannel = (url = '') => {
+    if (!current) return;
+    const tvgId = current.tvgId || '';
+    const name = current.name || 'Unknown channel';
+    // Some LiveTGTV entries intentionally omit the URL and must be resolved by tvg-id.
+    if (url || tvgId || current.apiChannelId) {
+      channels.push({
+        id: stableId(tvgId, name, url),
+        name,
+        logo: current.logo || '',
+        category: current.category || 'Uncategorized',
+        url,
+        tvgId,
+        licenseKey: current.licenseKey || null,
+        manifestType: current.manifestType || '',
+        headers: { ...(current.headers || {}) },
+        apiChannelId: current.apiChannelId || tvgId || undefined,
+      });
+    }
+    current = null;
+  };
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line) continue;
     if (line.startsWith('#EXTINF:')) {
+      finishChannel();
       const comma = line.indexOf(',');
       const displayName = comma >= 0 ? line.slice(comma + 1).trim() : '';
       current = {
@@ -70,7 +93,7 @@ export function parseM3U(content: string): Channel[] {
         for (const [key, value] of Object.entries(values)) {
           if (typeof value === 'string') current.headers![key.toLowerCase() === 'cookie' ? 'Cookie' : key] = value;
         }
-      } catch { /* Preserve channel when optional header JSON is malformed. */ }
+      } catch { /* Keep the channel if optional header JSON is malformed. */ }
       continue;
     }
     if (line.startsWith('#EXTVLCOPT:')) {
@@ -88,28 +111,22 @@ export function parseM3U(content: string): Channel[] {
     if (line.startsWith('#')) continue;
 
     const url = line;
-    const inferredType = /\.m3u8(?:$|[?#])/i.test(url) ? 'hls'
-      : /\.mpd(?:$|[?#])/i.test(url) ? 'mpd' : '';
-    let apiChannelId: string | undefined;
+    const inferredType = /\\.m3u8(?:$|[?#])/i.test(url) ? 'hls'
+      : /\\.mpd(?:$|[?#])/i.test(url) ? 'mpd'
+      : /\\.m4v?(?:$|[?#])/i.test(url) ? 'mp4' : '';
     try {
       const parsedUrl = new URL(url);
-      apiChannelId = parsedUrl.searchParams.get('id') || parsedUrl.searchParams.get('channelId') || parsedUrl.searchParams.get('cid') || undefined;
-      if (!apiChannelId) apiChannelId = parsedUrl.pathname.match(/\/(?:channels|watch|embed|stream)\/([a-z0-9-]+)\/?$/i)?.[1];
-    } catch { /* Not an absolute URL. */ }
-    if (!apiChannelId) apiChannelId = current.tvgId || undefined;
-    channels.push({
-      id: stableId(current.tvgId || '', current.name || 'Unknown channel', url),
-      name: current.name || 'Unknown channel',
-      logo: current.logo || '',
-      category: current.category || 'Uncategorized',
-      url,
-      tvgId: current.tvgId || '',
-      licenseKey: current.licenseKey || null,
-      manifestType: current.manifestType || inferredType,
-      headers: { ...(current.headers || {}) },
-      apiChannelId,
-    });
-    current = null;
+      current.apiChannelId = parsedUrl.searchParams.get('id') || parsedUrl.searchParams.get('channelId')
+        || parsedUrl.searchParams.get('cid') || current.tvgId || undefined;
+      if (!current.apiChannelId) {
+        current.apiChannelId = parsedUrl.pathname.match(/\\/(?:channels|watch|embed|stream)\\/([a-z0-9-]+)\\/?$/i)?.[1];
+      }
+    } catch {
+      current.apiChannelId = current.tvgId || undefined;
+    }
+    current.manifestType = current.manifestType || inferredType;
+    finishChannel(url);
   }
+  finishChannel();
   return channels;
 }
