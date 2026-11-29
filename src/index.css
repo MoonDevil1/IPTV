@@ -2,6 +2,9 @@
 @tailwind components;
 @tailwind utilities;
 
+html { font-size: 18px; }
+.lucide { width: 1.15em; height: 1.15em; flex-shrink: 0; }
+
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
 
 body {
