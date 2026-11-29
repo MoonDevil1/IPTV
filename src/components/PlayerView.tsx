@@ -35,6 +35,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerRef = useRef<shaka.Player | null>(null);
   const requestRef = useRef(0);
+  const nativePlaybackRef = useRef(false);
 
   useEffect(() => {
     headersRef.current = channel.headers || {};
@@ -109,6 +110,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
     setPlaybackError('');
     setIsLoading(true);
     setNeedsPlay(false);
+    nativePlaybackRef.current = false;
 
     try {
       // Resolve a fresh signed CDN URL and DRM immediately before playback.
@@ -158,6 +160,47 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       await player.unload().catch(() => {});
       if (request !== requestRef.current) return;
 
+      const video = videoRef.current;
+      if (video) {
+        video.onerror = null;
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      }
+
+      // Chromium on Windows handles progressive MP4 more reliably through
+      // its native media pipeline than through Shaka's manifest player.
+      // Keep Shaka for MP4 streams that require custom request headers or DRM.
+      if (
+        video &&
+        streamType.toLowerCase() === 'mp4' &&
+        Object.keys(streamHeaders).length === 0 &&
+        !resolved?.drm &&
+        !channel.licenseKey
+      ) {
+        nativePlaybackRef.current = true;
+        video.onerror = () => {
+          if (nativePlaybackRef.current && request === requestRef.current) {
+            const mediaError = video.error;
+            setPlaybackError(
+              mediaError
+                ? `MP4 playback failed (media error ${mediaError.code}). The file may use an unsupported codec or require unavailable access headers.`
+                : 'The MP4 stream could not be played.'
+            );
+            setIsLoading(false);
+          }
+        };
+        video.src = streamUrl;
+        video.load();
+        try {
+          await video.play();
+        } catch {
+          if (request === requestRef.current) setNeedsPlay(true);
+        }
+        if (request === requestRef.current) setIsLoading(false);
+        return;
+      }
+
       player.configure({
         drm: drmConfig,
         abr: { enabled: true },
@@ -166,7 +209,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
 
       const mimeType = streamType === 'mpd' ? 'application/dash+xml'
         : streamType === 'hls' ? 'application/x-mpegurl' : undefined;
-      await player.load(streamUrl, undefined, mimeType);
+      nativePlaybackRef.current = false;\n      await player.load(streamUrl, undefined, mimeType);
       if (request !== requestRef.current) return;
 
       setAudioLabel('Auto');
