@@ -25,7 +25,6 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   const [needsPlay, setNeedsPlay] = useState(false);
   const [volumePercent, setVolumePercent] = useState(100);
   const headersRef = useRef<Record<string, string>>(channel.headers || {});
-  headersRef.current = channel.headers || {};
   const channelHeadersKey = JSON.stringify(channel.headers || {});
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
@@ -36,6 +35,10 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerRef = useRef<shaka.Player | null>(null);
   const requestRef = useRef(0);
+
+  useEffect(() => {
+    headersRef.current = channel.headers || {};
+  }, [channel.id, channelHeadersKey]);
 
   const categories = useMemo(() => ['All', ...Array.from(new Set(channels.map(ch => ch.category || 'Uncategorized'))).sort()], [channels]);
   const visibleChannels = useMemo(() => channels.filter(ch =>
@@ -81,7 +84,6 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
         const ui = new shaka.ui.Overlay(player, video.parentElement, video);
         ui.configure({ addSeekBar: false, controlPanelElements: ['play_pause', 'mute', 'volume', 'fullscreen'] });
       }
-      if (!disposed) await loadStream(player);
     };
     setup().catch(error => {
       console.error('Player initialization failed:', error);
