@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import TextSizeControl from './components/TextSizeControl';
 import HomeView from './components/HomeView';
 import PlaylistView from './components/PlaylistView';
 import PlayerView from './components/PlayerView';
@@ -22,6 +23,15 @@ export default function App() {
   const [currentChannel, setCurrentChannel] = useState<Channel | null>(null);
   const [allChannels, setAllChannels] = useState<Channel[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [fontSize, setFontSize] = useState(() => {
+    const saved = Number(localStorage.getItem('iptv_font_size'));
+    return Number.isFinite(saved) && saved >= 14 && saved <= 24 ? saved : 18;
+  });
+
+  useEffect(() => {
+    document.documentElement.style.fontSize = String(fontSize) + 'px';
+    localStorage.setItem('iptv_font_size', String(fontSize));
+  }, [fontSize]);
 
   useEffect(() => {
     localStorage.setItem('iptv_playlists', JSON.stringify(playlists));
@@ -91,6 +101,7 @@ export default function App() {
           }}
         />
       )}
+      <TextSizeControl size={fontSize} onChange={setFontSize} />
       {view === 'player' && currentChannel && (
         <PlayerView
           channel={currentChannel}
