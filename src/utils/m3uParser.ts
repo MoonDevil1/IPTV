@@ -7,6 +7,7 @@ export interface Channel {
   tvgId: string;
   licenseKey: string | null;
   manifestType: string;
+  headers: Record<string, string>;
 }
 
 export interface Playlist {
@@ -17,8 +18,8 @@ export interface Playlist {
 }
 
 function attribute(line: string, name: string): string {
-  const match = line.match(new RegExp(name + '="([^"]*)"', 'i'));
-  return match?.[1]?.trim() || '';
+  const match = line.match(new RegExp('(?:^|\\s)' + name + '\\s*=\\s*(?:"([^"]*)"|\\'([^\\']*)\\'|([^\\s,]*))', 'i'));
+  return (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
 }
 
 function stableId(tvgId: string, name: string, url: string): string {
@@ -32,7 +33,7 @@ function stableId(tvgId: string, name: string, url: string): string {
 }
 
 export function parseM3U(content: string): Channel[] {
-  const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const lines = content.replace(/^\\uFEFF/, '').split(/\\r?\\n/);
   const channels: Channel[] = [];
   let current: Partial<Channel> | null = null;
 
@@ -50,6 +51,7 @@ export function parseM3U(content: string): Channel[] {
         category: attribute(line, 'group-title') || 'Uncategorized',
         manifestType: '',
         licenseKey: null,
+        headers: {},
       };
       continue;
     }
@@ -63,11 +65,35 @@ export function parseM3U(content: string): Channel[] {
       current.manifestType = line.slice(line.indexOf('=') + 1).trim().toLowerCase();
       continue;
     }
+    if (line.startsWith('#EXTHTTP:')) {
+      try {
+        const values = JSON.parse(line.slice('#EXTHTTP:'.length));
+        for (const [key, value] of Object.entries(values)) {
+          if (typeof value === 'string') {
+            const headerName = key.toLowerCase() === 'cookie' ? 'Cookie' : key;
+            current.headers![headerName] = value;
+          }
+        }
+      } catch { /* Ignore malformed optional header metadata; keep the channel. */ }
+      continue;
+    }
+    if (line.startsWith('#EXTVLCOPT:')) {
+      const option = line.slice('#EXTVLCOPT:'.length);
+      const separator = option.indexOf('=');
+      if (separator > 0) {
+        const key = option.slice(0, separator).trim().toLowerCase();
+        const value = option.slice(separator + 1).trim();
+        if (key === 'http-user-agent') current.headers!['User-Agent'] = value;
+        else if (key === 'http-referrer' || key === 'http-referer') current.headers!['Referer'] = value;
+        else if (key.startsWith('http-')) current.headers![key.slice(5).replace(/(^|-)([a-z])/g, (_, dash, char) => char.toUpperCase())] = value;
+      }
+      continue;
+    }
     if (line.startsWith('#')) continue;
 
     const url = line;
-    const inferredType = /\.m3u8(?:$|[?#])/i.test(url) ? 'hls'
-      : /\.mpd(?:$|[?#])/i.test(url) ? 'mpd' : '';
+    const inferredType = /\\.m3u8(?:$|[?#])/i.test(url) ? 'hls'
+      : /\\.mpd(?:$|[?#])/i.test(url) ? 'mpd' : '';
     channels.push({
       id: stableId(current.tvgId || '', current.name || 'Unknown channel', url),
       name: current.name || 'Unknown channel',
@@ -77,9 +103,9 @@ export function parseM3U(content: string): Channel[] {
       tvgId: current.tvgId || '',
       licenseKey: current.licenseKey || null,
       manifestType: current.manifestType || inferredType,
+      headers: { ...(current.headers || {}) },
     });
     current = null;
   }
-
   return channels;
 }
