@@ -22,6 +22,10 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   const [playbackError, setPlaybackError] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [needsPlay, setNeedsPlay] = useState(false);
+  const [volumePercent, setVolumePercent] = useState(100);
+  const headersRef = useRef<Record<string, string>>(channel.headers || {});
+  headersRef.current = channel.headers || {};
+  const channelHeadersKey = JSON.stringify(channel.headers || {});
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
   const [favoriteOnly, setFavoriteOnly] = useState(false);
@@ -61,6 +65,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       shaka.polyfill.installAll();
       const player = new shaka.Player(videoRef.current);
       playerRef.current = player;
+      player.getNetworkingEngine()?.registerRequestFilter((_type: any, request: any) => {
+        Object.assign(request.headers, headersRef.current);
+      });
       player.addEventListener('error', (event: any) => {
         const detail = event.detail;
         console.error('Shaka playback error:', detail);
@@ -92,7 +99,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   useEffect(() => {
     const player = playerRef.current;
     if (player && channel.url) loadStream(player);
-  }, [channel.id, channel.url]);
+  }, [channel.id, channel.url, channelHeadersKey]);
 
   const loadStream = async (player: shaka.Player) => {
     const request = ++requestRef.current;
@@ -119,7 +126,8 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
         abr: { enabled: true },
         streaming: { bufferingGoal: 20, rebufferingGoal: 2, bufferBehind: 30 }
       });
-      await player.load(channel.url);
+      const mimeType = channel.manifestType === 'mpd' ? 'application/dash+xml' : channel.manifestType === 'hls' ? 'application/x-mpegurl' : undefined;
+      await player.load(channel.url, undefined, mimeType);
       if (request !== requestRef.current) return;
       setAudioLabel('Auto');
       setQualityLabel('Auto');
@@ -213,8 +221,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
         </div>
       </div>
 
-      <div className="flex-1 video-area flex items-center justify-center relative min-h-0">
+      <div className="flex-1 video-area flex items-center justify-center relative min-h-0" onWheel={event => { event.preventDefault(); const video = videoRef.current; if (!video) return; const next = Math.max(0, Math.min(1, video.volume + (event.deltaY < 0 ? 0.05 : -0.05))); video.volume = next; setVolumePercent(Math.round(next * 100)); }}>
         <video ref={videoRef} className="w-full h-full object-contain" playsInline autoPlay />
+        <div className="absolute bottom-5 right-5 z-10 rounded-md border border-zinc-700 bg-zinc-950/80 px-3 py-1.5 text-xs text-zinc-200 pointer-events-none">Mouse wheel: Volume {volumePercent}%</div>
         {(isLoading || playbackError || needsPlay) && <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 p-6 text-center">
           <div className="max-w-lg">
             {isLoading ? <><Loader2 className="mx-auto mb-3 animate-spin text-zinc-300" size={30} /><p className="text-sm text-zinc-200">Connecting to {channel.name}…</p></> :
