@@ -26,6 +26,8 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   const [needsPlay, setNeedsPlay] = useState(false);
   const [volumePercent, setVolumePercent] = useState(100);
   const headersRef = useRef<Record<string, string>>(channel.headers || {});
+  const streamOriginRef = useRef<string | null>(null);
+  const licenseOriginRef = useRef<string | null>(null);
   const channelHeadersKey = JSON.stringify(channel.headers || {});
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
@@ -71,8 +73,19 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       shaka.polyfill.installAll();
       const player = new shaka.Player(videoRef.current);
       playerRef.current = player;
-      player.getNetworkingEngine()?.registerRequestFilter((_type: any, request: any) => {
-        Object.assign(request.headers, headersRef.current);
+      const requestTypes = shaka.net.NetworkingEngine.RequestType;
+      player.getNetworkingEngine()?.registerRequestFilter((type: any, request: any) => {
+        const destinations = request.uris.map((uri: string) => new URL(uri));
+        if (type === requestTypes.LICENSE) {
+          if (!licenseOriginRef.current || destinations.some((url: URL) => url.origin !== licenseOriginRef.current)) {
+            throw new Error('Unexpected DRM license destination.');
+          }
+          return;
+        }
+        if ((type === requestTypes.MANIFEST || type === requestTypes.SEGMENT) &&
+            streamOriginRef.current && destinations.every((url: URL) => url.origin === streamOriginRef.current)) {
+          Object.assign(request.headers, headersRef.current);
+        }
       });
       player.addEventListener('error', (event: any) => {
         const detail = event.detail;
@@ -127,6 +140,8 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       const streamType = resolved?.type || channel.manifestType || (/\.(?:mp4|m4v)(?:$|[?#])/i.test(channel.url) ? 'mp4' : '');
       const streamHeaders = { ...(channel.headers || {}), ...(resolved?.headers || {}) };
       headersRef.current = streamHeaders;
+      streamOriginRef.current = new URL(streamUrl).origin;
+      licenseOriginRef.current = resolved?.drm?.licenseServer ? new URL(resolved.drm.licenseServer).origin : null;
 
       const drmConfig = await buildShakaDrmConfig(resolved?.drm);
       if (request !== requestRef.current) return;
