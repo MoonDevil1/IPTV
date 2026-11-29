@@ -123,7 +123,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       if (request !== requestRef.current) return;
 
       const streamUrl = resolved?.url || channel.url;
-      const streamType = resolved?.type || channel.manifestType || (/\\.(?:mp4|m4v)(?:$|[?#])/i.test(channel.url) ? 'mp4' : '');
+      const streamType = resolved?.type || channel.manifestType || (/\.(?:mp4|m4v)(?:$|[?#])/i.test(channel.url) ? 'mp4' : '');
       const streamHeaders = { ...(channel.headers || {}), ...(resolved?.headers || {}) };
       headersRef.current = streamHeaders;
 
@@ -195,7 +195,8 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
 
       const mimeType = streamType === 'mpd' ? 'application/dash+xml'
         : streamType === 'hls' ? 'application/x-mpegurl' : undefined;
-      nativePlaybackRef.current = false;\n      await player.load(streamUrl, undefined, mimeType);
+      nativePlaybackRef.current = false;
+      await player.load(streamUrl, undefined, mimeType);
       if (request !== requestRef.current) return;
 
       setAudioLabel('Auto');
