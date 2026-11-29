@@ -122,7 +122,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       if (request !== requestRef.current) return;
 
       const streamUrl = resolved?.url || channel.url;
-      const streamType = resolved?.type || channel.manifestType || '';
+      const streamType = resolved?.type || channel.manifestType || (/\\.(?:mp4|m4v)(?:$|[?#])/i.test(channel.url) ? 'mp4' : '');
       const streamHeaders = { ...(channel.headers || {}), ...(resolved?.headers || {}) };
       headersRef.current = streamHeaders;
 
