@@ -1,0 +1,72 @@
+import type { StreamDrm } from './liveTgProvider';
+
+export interface ShakaDrmConfig {
+  clearKeys?: Record<string, string>;
+  servers?: Record<string, string>;
+  advanced?: Record<string, {
+    headers?: Record<string, string>;
+    serverCertificate?: Uint8Array;
+  }>;
+}
+
+const HEX_KEY = /^[0-9a-f]{32}$/i;
+const DRM_SCHEMES: Record<string, string> = {
+  widevine: 'com.widevine.alpha',
+  playready: 'com.microsoft.playready',
+  clearkey: 'org.w3.clearkey',
+  fairplay: 'com.apple.fps',
+};
+
+function decodeBase64(value: string): Uint8Array {
+  const binary = atob(value.replace(/^data:.*?;base64,/, '').replace(/\\s/g, ''));
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+
+/** Maps the provider/Vega DRM contract into Shaka Player's browser DRM config. */
+export async function buildShakaDrmConfig(drm?: StreamDrm): Promise<ShakaDrmConfig> {
+  if (!drm) return {};
+  const type = drm.type.toLowerCase();
+  const scheme = DRM_SCHEMES[type];
+  if (!scheme) throw new Error(`Unsupported DRM type: ${drm.type}`);
+
+  const config: ShakaDrmConfig = {};
+  const headers = drm.headers && typeof drm.headers === 'object' ? drm.headers : {};
+
+  if (drm.clearKeys !== undefined || (drm.keyId && drm.key)) {
+    if (type !== 'clearkey' || drm.licenseServer) {
+      throw new Error('Inline ClearKey keys require clearkey DRM without a license server.');
+    }
+    const keys = { ...(drm.clearKeys || {}) };
+    if (drm.keyId && drm.key) keys[drm.keyId] = drm.key;
+    const entries = Object.entries(keys);
+    if (!entries.length || entries.some(([kid, key]) => !HEX_KEY.test(kid) || !HEX_KEY.test(key))) {
+      throw new Error('ClearKey requires 32-character hexadecimal key IDs and keys.');
+    }
+    config.clearKeys = Object.fromEntries(entries.map(([kid, key]) => [kid.toLowerCase(), key.toLowerCase()]));
+    return config;
+  }
+
+  if (!drm.licenseServer || !/^https?:\\/\\//i.test(drm.licenseServer)) {
+    throw new Error('DRM requires an HTTP(S) license server or valid inline ClearKey keys.');
+  }
+
+  config.servers = { [scheme]: drm.licenseServer };
+  const advanced: NonNullable<ShakaDrmConfig['advanced']> = {};
+  if (Object.keys(headers).length) advanced[scheme] = { headers: { ...headers } };
+
+  if (drm.certificateUrl) {
+    const response = await fetch(drm.certificateUrl, { headers: { ...headers } });
+    if (!response.ok) throw new Error(`DRM certificate request failed (HTTP ${response.status}).`);
+    const certificate = new Uint8Array(await response.arrayBuffer());
+    if (!certificate.length) throw new Error('DRM certificate response was empty.');
+    advanced[scheme] = { ...(advanced[scheme] || {}), serverCertificate: certificate };
+  } else if (drm.base64Certificate) {
+    if (!drm.certificateUrl) throw new Error('base64Certificate was set but no certificateUrl was provided.');
+  }
+
+  if (Object.keys(advanced).length) config.advanced = advanced;
+  // multiDrm/contentId are provider metadata. Shaka selects key systems from
+  // the manifest and obtains content IDs from DRM init data; they are not
+  // equivalent to react-native-video's Drm fields.
+  return config;
+}
