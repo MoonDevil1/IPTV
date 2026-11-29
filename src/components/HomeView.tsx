@@ -44,7 +44,7 @@ export default function HomeView({ playlists, setPlaylists, onOpenPlaylist }: Ho
     <div className="h-full w-full flex items-center justify-center p-6">
       <div className="w-full max-w-3xl bg-zinc-900 border border-zinc-800 rounded-lg shadow-2xl overflow-hidden">
         <div className="p-6 border-b border-zinc-800">
-          <h1 className="text-lg font-semibold tracking-tight text-zinc-100">Playlists</h1>
+          <div className="flex items-center gap-3"><img src="/logo.svg" alt="Premium IPTV logo" className="h-9 w-9 rounded-md bg-white object-contain" /><h1 className="text-lg font-semibold tracking-tight text-zinc-100">Playlists</h1></div>
           <p className="text-sm text-zinc-500 mt-1">Manage your M3U sources. Data is saved locally.</p>
         </div>
         
