@@ -54,7 +54,7 @@ export async function resolveStream(
   try {
     // If the playlist uses a non-numeric proxy slug, map the channel name to
     // LiveTGTV's documented numeric catalogue ID before requesting its source.
-    if (!/^\\d+$/.test(apiId)) {
+    if (!/^\d+$/.test(apiId)) {
       const catalogueResponse = await fetch(`${CHANNEL_API_URL}?q=${encodeURIComponent(channelName)}`, {
         cache: 'no-store',
         headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
