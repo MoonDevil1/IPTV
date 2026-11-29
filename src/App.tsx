@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import HomeView from './components/HomeView';
 import PlaylistView from './components/PlaylistView';
 import PlayerView from './components/PlayerView';
-import { Playlist, Channel } from './utils/m3uParser';
+import { Playlist, Channel, parseM3U } from './utils/m3uParser';
 
 type View = 'home' | 'playlist' | 'player';
 
@@ -26,6 +26,28 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('iptv_playlists', JSON.stringify(playlists));
   }, [playlists]);
+
+  // LiveTGTV uses short-lived CDN authorization cookies. Refresh the source while a
+  // channel is playing and replace only its metadata, never remove unavailable entries.
+  useEffect(() => {
+    if (view !== 'player' || !currentPlaylist) return;
+    let cancelled = false;
+    const refreshLiveMetadata = async () => {
+      try {
+        const response = await fetch(currentPlaylist.url, { cache: 'no-store' });
+        if (!response.ok) return;
+        const updated = parseM3U(await response.text());
+        if (cancelled || !updated.length) return;
+        setAllChannels(updated);
+        setCurrentChannel(previous => previous ? (updated.find(item => item.id === previous.id) || previous) : previous);
+      } catch (error) {
+        console.warn('Playlist authorization refresh failed; keeping current channel data.', error);
+      }
+    };
+    const timer = window.setInterval(refreshLiveMetadata, 4 * 60 * 1000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [view, currentPlaylist?.url]);
+
 
   const openPlaylist = (id: string) => {
     const playlist = playlists.find(item => item.id === id);
