@@ -59,8 +59,9 @@ export async function buildShakaDrmConfig(drm?: StreamDrm): Promise<ShakaDrmConf
   };
   const config: ShakaDrmConfig = { servers: { [keySystem]: license.href }, advanced };
   if (type === 'fairplay' && drm.contentId) {
+    const { default: shaka } = await import('shaka-player');
     config.initDataTransform = (data, initDataType, info) => initDataType === 'skd'
-      ? (window as any).shaka?.drm?.FairPlay?.initDataTransform(data, drm.contentId!, info?.serverCertificate ?? null) ?? data
+      ? shaka.drm.FairPlay.initDataTransform(data, drm.contentId!, info?.serverCertificate ?? null)
       : data;
   }
   return config;
