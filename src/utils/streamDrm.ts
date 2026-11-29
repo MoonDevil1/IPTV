@@ -18,7 +18,7 @@ const DRM_SCHEMES: Record<string, string> = {
 };
 
 function decodeBase64(value: string): Uint8Array {
-  const binary = atob(value.replace(/^data:.*?;base64,/, '').replace(/\\s/g, ''));
+  const binary = atob(value.replace(/^data:.*?;base64,/, '').replace(/\s/g, ''));
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 
@@ -46,7 +46,7 @@ export async function buildShakaDrmConfig(drm?: StreamDrm): Promise<ShakaDrmConf
     return config;
   }
 
-  if (!drm.licenseServer || !/^https?:\\/\\//i.test(drm.licenseServer)) {
+  if (!drm.licenseServer || !/^https?:\/\//i.test(drm.licenseServer)) {
     throw new Error('DRM requires an HTTP(S) license server or valid inline ClearKey keys.');
   }
 
