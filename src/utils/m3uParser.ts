@@ -18,7 +18,7 @@ export interface Playlist {
 }
 
 function attribute(line: string, name: string): string {
-  const match = line.match(new RegExp('(?:^|\\s)' + name + '\\s*=\\s*(?:"([^"]*)"|\\'([^\\']*)\\'|([^\\s,]*))', 'i'));
+  const match = line.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s,]*))", "i"));
   return (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
 }
 
@@ -33,14 +33,13 @@ function stableId(tvgId: string, name: string, url: string): string {
 }
 
 export function parseM3U(content: string): Channel[] {
-  const lines = content.replace(/^\\uFEFF/, '').split(/\\r?\\n/);
+  const lines = content.replace(/^\uFEFF/, '').split(/\r?\n/);
   const channels: Channel[] = [];
   let current: Partial<Channel> | null = null;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
     if (!line) continue;
-
     if (line.startsWith('#EXTINF:')) {
       const comma = line.indexOf(',');
       const displayName = comma >= 0 ? line.slice(comma + 1).trim() : '';
@@ -55,7 +54,6 @@ export function parseM3U(content: string): Channel[] {
       };
       continue;
     }
-
     if (!current) continue;
     if (line.startsWith('#KODIPROP:inputstream.adaptive.license_key=')) {
       current.licenseKey = line.slice(line.indexOf('=') + 1).trim();
@@ -69,12 +67,9 @@ export function parseM3U(content: string): Channel[] {
       try {
         const values = JSON.parse(line.slice('#EXTHTTP:'.length));
         for (const [key, value] of Object.entries(values)) {
-          if (typeof value === 'string') {
-            const headerName = key.toLowerCase() === 'cookie' ? 'Cookie' : key;
-            current.headers![headerName] = value;
-          }
+          if (typeof value === 'string') current.headers![key.toLowerCase() === 'cookie' ? 'Cookie' : key] = value;
         }
-      } catch { /* Ignore malformed optional header metadata; keep the channel. */ }
+      } catch { /* Preserve channel when optional header JSON is malformed. */ }
       continue;
     }
     if (line.startsWith('#EXTVLCOPT:')) {
@@ -85,15 +80,15 @@ export function parseM3U(content: string): Channel[] {
         const value = option.slice(separator + 1).trim();
         if (key === 'http-user-agent') current.headers!['User-Agent'] = value;
         else if (key === 'http-referrer' || key === 'http-referer') current.headers!['Referer'] = value;
-        else if (key.startsWith('http-')) current.headers![key.slice(5).replace(/(^|-)([a-z])/g, (_, dash, char) => char.toUpperCase())] = value;
+        else if (key.startsWith('http-')) current.headers![key.slice(5).replace(/(^|-)([a-z])/g, (_m, _dash, char) => char.toUpperCase())] = value;
       }
       continue;
     }
     if (line.startsWith('#')) continue;
 
     const url = line;
-    const inferredType = /\\.m3u8(?:$|[?#])/i.test(url) ? 'hls'
-      : /\\.mpd(?:$|[?#])/i.test(url) ? 'mpd' : '';
+    const inferredType = /\.m3u8(?:$|[?#])/i.test(url) ? 'hls'
+      : /\.mpd(?:$|[?#])/i.test(url) ? 'mpd' : '';
     channels.push({
       id: stableId(current.tvgId || '', current.name || 'Unknown channel', url),
       name: current.name || 'Unknown channel',
