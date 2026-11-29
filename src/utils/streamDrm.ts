@@ -81,11 +81,11 @@ export async function buildShakaDrmConfig(drm?: StreamDrm): Promise<ShakaDrmConf
     }
     const keys = { ...(drm.clearKeys || {}) };
     if (drm.keyId && drm.key) keys[drm.keyId] = drm.key;
-    const entries = Object.entries(keys);
-    if (!entries.length || entries.some(([kid, key]) => !HEX_KEY.test(kid) || !HEX_KEY.test(key))) {
-      throw new Error('ClearKey requires 32-character hexadecimal key IDs and keys.');
+    const normalizedKeys = parseClearKeyLicense(JSON.stringify(keys));
+    if (!Object.keys(normalizedKeys).length) {
+      throw new Error('ClearKey requires valid 128-bit key IDs and keys.');
     }
-    config.clearKeys = Object.fromEntries(entries.map(([kid, key]) => [kid.toLowerCase(), key.toLowerCase()]));
+    config.clearKeys = normalizedKeys;
     return config;
   }
 
