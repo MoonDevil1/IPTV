@@ -88,8 +88,8 @@ export function parseM3U(content: string): Channel[] {
     if (line.startsWith('#')) continue;
 
     const url = line;
-    const inferredType = /\\.m3u8(?:$|[?#])/i.test(url) ? 'hls'
-      : /\\.mpd(?:$|[?#])/i.test(url) ? 'mpd' : '';
+    const inferredType = /\.m3u8(?:$|[?#])/i.test(url) ? 'hls'
+      : /\.mpd(?:$|[?#])/i.test(url) ? 'mpd' : '';
     let apiChannelId: string | undefined;
     try { apiChannelId = new URL(url).searchParams.get('id') || undefined; } catch { /* Not an absolute URL. */ }
     if (!apiChannelId) apiChannelId = current.tvgId || undefined;
