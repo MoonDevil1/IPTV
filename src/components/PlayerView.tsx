@@ -7,6 +7,38 @@ import { fetchEPG, EPGData } from '../utils/epg';
 import { resolveStream } from '../utils/liveTgProvider';
 import { buildShakaDrmConfig } from '../utils/streamDrm';
 
+async function diagnoseDrmKeySystems() {
+  const capability = {
+    initDataTypes: ['cenc'],
+    videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }],
+    audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }],
+  };
+  const systems = ['com.widevine.alpha', 'com.microsoft.playready', 'org.w3.clearkey'];
+  return Object.fromEntries(await Promise.all(systems.map(async keySystem => {
+    try {
+      await navigator.requestMediaKeySystemAccess(keySystem, [capability]);
+      return [keySystem, 'available'];
+    } catch (error) {
+      return [keySystem, error instanceof Error ? error.name : 'unavailable'];
+    }
+  })));
+}
+
+async function describeShakaError(detail: any) {
+  if (detail?.code !== 6001) {
+    return detail?.message || 'The stream could not be played.';
+  }
+  const diagnostics = await diagnoseDrmKeySystems().catch(() => ({}));
+  console.error('DRM key-system diagnostics (6001):', diagnostics, 'Shaka data:', detail?.data);
+  const keySystem = Array.isArray(detail?.data)
+    ? detail.data.find((value: unknown) => typeof value === 'string' && value.includes('.'))
+    : undefined;
+  const status = keySystem ? diagnostics[keySystem] || 'not available' : '';
+  return keySystem
+    ? `DRM key system unavailable: ${keySystem} (${status}). This Electron build may not include a compatible licensed CDM. (Shaka 6001)`
+    : `DRM key-system configuration unavailable (Shaka 6001). Widevine, PlayReady and ClearKey checks: ${JSON.stringify(diagnostics)}. A compatible DRM module and stream license may be required.`;
+}
+
 interface PlayerViewProps {
   channel: Channel;
   channels: Channel[];
@@ -74,10 +106,11 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       player.getNetworkingEngine()?.registerRequestFilter((_type: any, request: any) => {
         Object.assign(request.headers, headersRef.current);
       });
-      player.addEventListener('error', (event: any) => {
+      player.addEventListener('error', async (event: any) => {
         const detail = event.detail;
         console.error('Shaka playback error:', detail);
-        setPlaybackError(detail?.message || detail?.code ? `Playback error ${detail.code || ''}: ${detail.message || 'Unable to decode this stream'}` : 'The stream could not be played.');
+        const message = await describeShakaError(detail);
+        setPlaybackError(detail?.code ? `Playback error ${detail.code}: ${message}` : message);
         setIsLoading(false);
       });
       player.addEventListener('buffering', (event: any) => setIsLoading(Boolean(event.buffering)));
@@ -214,8 +247,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
     } catch (error: any) {
       if (request !== requestRef.current) return;
       console.error('Error loading stream:', error);
+      const message = await describeShakaError(error);
       const code = error?.code ? ` (Shaka code ${error.code})` : '';
-      setPlaybackError((error?.message || 'The stream failed to load.') + code);
+      setPlaybackError(message + code);
       setIsLoading(false);
     }
   };
