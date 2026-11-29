@@ -22,6 +22,17 @@ function decodeBase64(value: string): Uint8Array {
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 
+function clearKeyHex(value: string): string {
+  if (HEX_KEY.test(value)) return value.toLowerCase();
+  try {
+    const base64 = value.replace(/-/g, '+').replace(/_/g, '/');
+    const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='));
+    return Array.from(binary, character => character.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+  } catch {
+    return '';
+  }
+}
+
 /** Parses Kodi ClearKey values in object-map, EME key-array, or KID:KEY form. */
 export function parseClearKeyLicense(value: string): Record<string, string> {
   const input = value.trim();
@@ -30,10 +41,12 @@ export function parseClearKeyLicense(value: string): Record<string, string> {
   try {
     const parsed = JSON.parse(input);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      Object.assign(parsedKeys, parsed);
+      for (const [kid, key] of Object.entries(parsed)) {
+        if (typeof key === 'string') parsedKeys[kid] = key;
+      }
       if (Array.isArray((parsed as any).keys)) {
         for (const item of (parsed as any).keys) {
-          if (item?.kid && item?.k) parsedKeys[item.kid] = item.k;
+          if (typeof item?.kid === 'string' && typeof item?.k === 'string') parsedKeys[item.kid] = item.k;
         }
       }
     }
@@ -43,9 +56,13 @@ export function parseClearKeyLicense(value: string): Record<string, string> {
       if (separator > 0) parsedKeys[pair.slice(0, separator).trim()] = pair.slice(separator + 1).trim();
     }
   }
-  return Object.fromEntries(Object.entries(parsedKeys)
-    .filter(([kid, key]) => typeof key === 'string' && HEX_KEY.test(kid) && HEX_KEY.test(key))
-    .map(([kid, key]) => [kid.toLowerCase(), key.toLowerCase()]));
+  const output: Record<string, string> = {};
+  for (const [kid, key] of Object.entries(parsedKeys)) {
+    const hexKid = clearKeyHex(kid);
+    const hexKey = clearKeyHex(key);
+    if (HEX_KEY.test(hexKid) && HEX_KEY.test(hexKey)) output[hexKid] = hexKey;
+  }
+  return output;
 }
 
 /** Maps the provider/Vega DRM contract into Shaka Player's browser DRM config. */
