@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background-color: #09090b;
+  color: #f4f4f5;
+}
+
+/* Minimal scrollbar */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: #52525b; }
+
+/* Smooth transitions */
+.btn-icon { transition: background-color 0.15s ease, color 0.15s ease; }
+.btn-icon:hover { background-color: #27272a; color: #ffffff; }
+
+.channel-row { transition: background-color 0.15s ease, border-color 0.15s ease; }
+.channel-row:hover { background-color: #27272a; }
+.channel-row.active { background-color: #18181b; border-left: 2px solid #ffffff; }
+
+.progress-track { background-color: #3f3f46; }
+.progress-fill { background-color: #ffffff; transition: width 0.5s ease-out; }
+
+.video-area {
+  background-color: #09090b;
+  background-image: radial-gradient(#27272a 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.slide-panel { transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
+.slide-panel.closed { transform: translateX(100%); }
+.slide-panel.open { transform: translateX(0); }
