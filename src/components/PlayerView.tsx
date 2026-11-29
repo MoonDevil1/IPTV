@@ -5,7 +5,7 @@ import 'shaka-player/dist/controls.css';
 import { Channel } from '../utils/m3uParser';
 import { fetchEPG, EPGData } from '../utils/epg';
 import { resolveStream } from '../utils/liveTgProvider';
-import { buildShakaDrmConfig } from '../utils/streamDrm';
+import { buildShakaDrmConfig, parseClearKeyLicense } from '../utils/streamDrm';
 
 interface PlayerViewProps {
   channel: Channel;
@@ -103,7 +103,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
 
   useEffect(() => {
     const player = playerRef.current;
-    if (player && channel.url) loadStream(player);
+    if (player && (channel.url || channel.apiChannelId || channel.tvgId)) loadStream(player);
   }, [channel.id, channel.url, channelHeadersKey]);
 
   const loadStream = async (player: shaka.Player) => {
@@ -116,7 +116,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
     try {
       // Resolve a fresh signed CDN URL and DRM immediately before playback.
       const resolved = await resolveStream(
-        channel.url,
+        channel.url || '',
         channel.name,
         channel.tvgId,
         channel.apiChannelId,
@@ -124,23 +124,15 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       if (request !== requestRef.current) return;
 
       const streamUrl = resolved?.url || channel.url;
-      const streamType = resolved?.type || channel.manifestType || (/\.(?:mp4|m4v)(?:$|[?#])/i.test(channel.url) ? 'mp4' : '');
+      if (!streamUrl) throw new Error('This channel has no direct stream URL and LiveTGTV could not resolve it.');
+      const streamType = resolved?.type || channel.manifestType || (/\.(?:mp4|m4v)(?:$|[?#])/i.test(streamUrl) ? 'mp4' : /\.m3u8(?:$|[?#])/i.test(streamUrl) ? 'hls' : /\.mpd(?:$|[?#])/i.test(streamUrl) ? 'mpd' : '');
       const streamHeaders = { ...(channel.headers || {}), ...(resolved?.headers || {}) };
       headersRef.current = streamHeaders;
 
       const drmConfig = await buildShakaDrmConfig(resolved?.drm);
       if (request !== requestRef.current) return;
       if (!resolved?.drm && channel.licenseKey) {
-        const clearKeys: Record<string, string> = {};
-        try {
-          const parsed = JSON.parse(channel.licenseKey);
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) Object.assign(clearKeys, parsed);
-        } catch {
-          channel.licenseKey.split(',').forEach(pair => {
-            const separator = pair.indexOf(':');
-            if (separator > 0) clearKeys[pair.slice(0, separator).trim()] = pair.slice(separator + 1).trim();
-          });
-        }
+        const clearKeys = parseClearKeyLicense(channel.licenseKey);
         if (Object.keys(clearKeys).length) drmConfig.clearKeys = clearKeys;
       }
 
