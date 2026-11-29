@@ -9,23 +9,28 @@ type View = 'home' | 'playlist' | 'player';
 export default function App() {
   const [view, setView] = useState<View>('home');
   const [playlists, setPlaylists] = useState<Playlist[]>(() => {
-    const saved = localStorage.getItem('iptv_playlists');
-    return saved ? JSON.parse(saved) : [
-      { id: '1', name: 'Default Jio TV', url: 'https://livetgtv.lovable.app/api/public/playlist.m3u', lastUpdated: Date.now() }
-    ];
+    try {
+      const saved = localStorage.getItem('iptv_playlists');
+      return saved ? JSON.parse(saved) : [
+        { id: '1', name: 'Default Jio TV', url: 'https://livetgtv.lovable.app/api/public/playlist.m3u', lastUpdated: Date.now() }
+      ];
+    } catch {
+      return [{ id: '1', name: 'Default Jio TV', url: 'https://livetgtv.lovable.app/api/public/playlist.m3u', lastUpdated: Date.now() }];
+    }
   });
   const [currentPlaylist, setCurrentPlaylist] = useState<Playlist | null>(null);
   const [currentChannel, setCurrentChannel] = useState<Channel | null>(null);
   const [allChannels, setAllChannels] = useState<Channel[]>([]);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     localStorage.setItem('iptv_playlists', JSON.stringify(playlists));
   }, [playlists]);
 
   const openPlaylist = (id: string) => {
-    const pl = playlists.find(p => p.id === id);
-    if (pl) {
-      setCurrentPlaylist(pl);
+    const playlist = playlists.find(item => item.id === id);
+    if (playlist) {
+      setCurrentPlaylist(playlist);
       setView('playlist');
     }
   };
@@ -35,36 +40,31 @@ export default function App() {
     setView('player');
   };
 
-  const handleChannelChange = (channel: Channel) => {
-    setCurrentChannel(channel);
-  };
-
   const goBack = () => {
-    if (view === 'player') {
-      setView('playlist');
-    } else if (view === 'playlist') {
+    if (view === 'player') setView('playlist');
+    else if (view === 'playlist') {
       setView('home');
       setCurrentPlaylist(null);
+      setAllChannels([]);
     }
   };
 
   return (
     <div className="h-screen w-screen overflow-hidden bg-zinc-950">
       {view === 'home' && (
-        <HomeView
-          playlists={playlists}
-          setPlaylists={setPlaylists}
-          onOpenPlaylist={openPlaylist}
-        />
+        <HomeView playlists={playlists} setPlaylists={setPlaylists} onOpenPlaylist={openPlaylist} />
       )}
       {view === 'playlist' && currentPlaylist && (
         <PlaylistView
           playlist={currentPlaylist}
+          refreshKey={refreshKey}
+          onChannelsLoaded={setAllChannels}
           onBack={goBack}
           onPlayChannel={playChannel}
           onRefresh={() => {
-            setPlaylists(playlists.map(p =>
-              p.id === currentPlaylist.id ? { ...p, lastUpdated: Date.now() } : p
+            setRefreshKey(value => value + 1);
+            setPlaylists(items => items.map(item =>
+              item.id === currentPlaylist.id ? { ...item, lastUpdated: Date.now() } : item
             ));
           }}
         />
@@ -74,7 +74,7 @@ export default function App() {
           channel={currentChannel}
           channels={allChannels}
           onBack={goBack}
-          onChannelChange={handleChannelChange}
+          onChannelChange={setCurrentChannel}
         />
       )}
     </div>
