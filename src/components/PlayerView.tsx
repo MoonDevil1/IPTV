@@ -91,7 +91,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
     }
 
     try {
-      player.configure({ drm: { clearKeys } });
+      player.configure({ drm: { clearKeys }, abr: { enabled: true } });
       await player.load(channel.url);
       setAudioLabel('Auto');
       setQualityLabel('Auto');
