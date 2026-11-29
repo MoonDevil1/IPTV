@@ -28,7 +28,7 @@ async function describeShakaError(detail: any) {
   if (detail?.code !== 6001) {
     return detail?.message || 'The stream could not be played.';
   }
-  const diagnostics = await diagnoseDrmKeySystems().catch(() => ({}));
+  const diagnostics: Record<string, string> = await diagnoseDrmKeySystems().catch(() => ({} as Record<string, string>));
   console.error('DRM key-system diagnostics (6001):', diagnostics, 'Shaka data:', detail?.data);
   const keySystem = Array.isArray(detail?.data)
     ? detail.data.find((value: unknown) => typeof value === 'string' && value.includes('.'))
