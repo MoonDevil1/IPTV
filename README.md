@@ -1,11 +1,18 @@
-# IPTV
+# Premium IPTV
 
 Windows IPTV player.
 
-## Test release
+## Latest test build
 
-The latest test installer will be published here after the Windows build succeeds:
+[Download Premium IPTV v1.0.3 (Test)](https://github.com/MoonDevil1/IPTV/releases/tag/v1.0.3)
 
-[Download Premium IPTV v1.0.2 (Test)](https://github.com/MoonDevil1/IPTV/releases/tag/test-v1.0.2)
+## Automatic updates
 
-This is a pre-release for testing. It includes improved M3U header and DRM metadata handling, automatic refresh of short-lived playlist authorization metadata while playing, and live display-size controls. Playback can still depend on each broadcaster/CDN's authorization and compatibility.
+The Windows app checks GitHub Releases automatically after startup and every six hours. Updates download in the background and prompt for a restart; choosing Later installs the downloaded update when the app exits. Install v1.0.3 once manually to enable automatic updates for future versions.
+
+## Included
+
+- M3U playlist parsing with per-channel cookies, User-Agent, Referer, ClearKey and HLS/MPD metadata preservation.
+- Refresh of expiring playlist authorization metadata during playback.
+- Live display-size controls.
+- Premium IPTV application logo and Windows icon.
