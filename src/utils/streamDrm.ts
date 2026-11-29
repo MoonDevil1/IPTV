@@ -57,11 +57,11 @@ export async function buildShakaDrmConfig(drm?: StreamDrm): Promise<ShakaDrmConf
   if (drm.certificateUrl) {
     const response = await fetch(drm.certificateUrl, { headers: { ...headers } });
     if (!response.ok) throw new Error(`DRM certificate request failed (HTTP ${response.status}).`);
-    const certificate = new Uint8Array(await response.arrayBuffer());
+    const certificate = drm.base64Certificate
+      ? decodeBase64(await response.text())
+      : new Uint8Array(await response.arrayBuffer());
     if (!certificate.length) throw new Error('DRM certificate response was empty.');
     advanced[scheme] = { ...(advanced[scheme] || {}), serverCertificate: certificate };
-  } else if (drm.base64Certificate) {
-    if (!drm.certificateUrl) throw new Error('base64Certificate was set but no certificateUrl was provided.');
   }
 
   if (Object.keys(advanced).length) config.advanced = advanced;
