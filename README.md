@@ -2,12 +2,10 @@
 
 Windows IPTV player.
 
-## Download
+## Test release
 
-The latest successful Windows installer is available from the GitHub Actions build artifact:
+The latest test installer will be published here after the Windows build succeeds:
 
-[Download Premium IPTV for Windows (Setup 1.0.1)](https://github.com/MoonDevil1/IPTV/actions/runs/46241357532)
+[Download Premium IPTV v1.0.2 (Test)](https://github.com/MoonDevil1/IPTV/releases/tag/test-v1.0.2)
 
-On the workflow page, scroll to **Artifacts** and download **premium-iptv-windows**. Extract the ZIP to get `Premium IPTV Setup 1.0.1.exe`.
-
-> Note: GitHub Actions artifacts are temporary and expire on **February 27, 2027**. A permanent download will require publishing the installer as a GitHub Release.
+This is a pre-release for testing. It includes improved M3U header and DRM metadata handling, automatic refresh of short-lived playlist authorization metadata while playing, and live display-size controls. Playback can still depend on each broadcaster/CDN's authorization and compatibility.
