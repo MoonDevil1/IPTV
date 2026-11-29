@@ -26,14 +26,17 @@ interface ChannelDetails {
 
 const CHANNEL_API_URL = 'https://livetgtv.lovable.app/api/public/channels';
 
-function getChannelId(playlistUrl: string, tvgId: string, channelName: string): string {
+function getChannelId(playlistUrl: string, tvgId: string, channelName: string, apiChannelId?: string): string {
   let urlId = '';
-  try { urlId = new URL(playlistUrl).searchParams.get('id') || ''; } catch { /* Relative or malformed URL. */ }
-  // The documented LiveTGTV API uses catalogue IDs (usually numeric). Prefer those
-  // over a proxy's slug-style query parameter when the playlist supplies both.
-  if (/^\d+$/.test(urlId)) return urlId;
+  try {
+    const parsedUrl = new URL(playlistUrl);
+    urlId = parsedUrl.searchParams.get('id') || parsedUrl.searchParams.get('channelId') || parsedUrl.searchParams.get('cid') || '';
+    if (!urlId) urlId = parsedUrl.pathname.match(/\/(?:channels|watch|embed|stream)\/([a-z0-9-]+)\/?$/i)?.[1] || '';
+  } catch { /* Relative or malformed URL. */ }
+  if (apiChannelId && /^(?:\d+|ls-[a-z0-9-]+)$/i.test(apiChannelId)) return apiChannelId;
+  if (/^(?:\d+|ls-[a-z0-9-]+)$/i.test(urlId)) return urlId;
   if (/^\d+$/.test(tvgId)) return tvgId;
-  return urlId || tvgId || channelName.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  return urlId || apiChannelId || tvgId || channelName.toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
 
 function inferType(url: string): ResolvedStream['type'] {
