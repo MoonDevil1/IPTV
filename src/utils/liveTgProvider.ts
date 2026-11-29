@@ -48,10 +48,25 @@ export async function resolveStream(
   channelName: string,
   tvgId: string,
 ): Promise<ResolvedStream | null> {
-  const apiId = getChannelId(playlistUrl, tvgId, channelName);
+  let apiId = getChannelId(playlistUrl, tvgId, channelName);
   if (!apiId) return null;
 
   try {
+    // If the playlist uses a non-numeric proxy slug, map the channel name to
+    // LiveTGTV's documented numeric catalogue ID before requesting its source.
+    if (!/^\\d+$/.test(apiId)) {
+      const catalogueResponse = await fetch(`${CHANNEL_API_URL}?q=${encodeURIComponent(channelName)}`, {
+        cache: 'no-store',
+        headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+      });
+      if (catalogueResponse.ok) {
+        const catalogue = await catalogueResponse.json() as { channels?: Array<{ id?: string | number; name?: string }> };
+        const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const match = catalogue.channels?.find(item => normalize(item.name || '') === normalize(channelName));
+        if (match?.id !== undefined) apiId = String(match.id);
+      }
+    }
+
     const response = await fetch(`${CHANNEL_API_URL}/${encodeURIComponent(apiId)}`, {
       cache: 'no-store',
       headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
