@@ -7,6 +7,50 @@ import { fetchEPG, EPGData } from '../utils/epg';
 import { resolveStream } from '../utils/liveTgProvider';
 import { buildShakaDrmConfig } from '../utils/streamDrm';
 
+function base64UrlToHex(value: string): string {
+  try {
+    const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
+    const binary = atob(normalized + '='.repeat((4 - normalized.length % 4) % 4));
+    if (binary.length !== 16) return '';
+    return Array.from(binary, character => character.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+  } catch {
+    return '';
+  }
+}
+
+/** Parse M3U ClearKey values into Shaka's documented hexadecimal clearKeys map. */
+function parsePlaylistClearKeys(value: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  const add = (kid: string, key: string) => {
+    if (/^[0-9a-f]{32}$/i.test(kid) && /^[0-9a-f]{32}$/i.test(key)) {
+      result[kid.toLowerCase()] = key.toLowerCase();
+    }
+  };
+
+  try {
+    const parsed = JSON.parse(value);
+    const jwks = Array.isArray(parsed?.keys) ? parsed.keys : null;
+    if (jwks) {
+      for (const item of jwks) {
+        if (item?.kty === 'oct' && typeof item.kid === 'string' && typeof item.k === 'string') {
+          add(base64UrlToHex(item.kid), base64UrlToHex(item.k));
+        }
+      }
+    } else if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      for (const [kid, key] of Object.entries(parsed)) {
+        if (typeof key === 'string') add(kid, key);
+      }
+    }
+  } catch {
+    for (const pair of value.split(',')) {
+      const separator = pair.indexOf(':');
+      if (separator > 0) add(pair.slice(0, separator).trim(), pair.slice(separator + 1).trim());
+    }
+  }
+
+  return result;
+}
+
 async function diagnoseDrmKeySystems() {
   const capability = {
     initDataTypes: ['cenc'],
@@ -147,6 +191,10 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
     nativePlaybackRef.current = false;
 
     try {
+      setAudioLabel('Auto');
+      setQualityLabel('Auto');
+      setSubtitleLabel('Off');
+
       // Resolve a fresh signed CDN URL and DRM immediately before playback.
       const resolved = await resolveStream(
         channel.url,
@@ -163,18 +211,13 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
 
       const drmConfig = await buildShakaDrmConfig(resolved?.drm);
       if (request !== requestRef.current) return;
-      if (!resolved?.drm && channel.licenseKey) {
-        const clearKeys: Record<string, string> = {};
-        try {
-          const parsed = JSON.parse(channel.licenseKey);
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) Object.assign(clearKeys, parsed);
-        } catch {
-          channel.licenseKey.split(',').forEach(pair => {
-            const separator = pair.indexOf(':');
-            if (separator > 0) clearKeys[pair.slice(0, separator).trim()] = pair.slice(separator + 1).trim();
-          });
+      // Playlist keys must not be discarded when the resolver also supplies DRM.
+      // Parse both hex KID:key pairs and JWK ClearKey JSON into Shaka's hex map.
+      if (channel.licenseKey) {
+        const playlistKeys = parsePlaylistClearKeys(channel.licenseKey);
+        if (Object.keys(playlistKeys).length) {
+          drmConfig.clearKeys = { ...playlistKeys, ...(drmConfig.clearKeys || {}) };
         }
-        if (Object.keys(clearKeys).length) drmConfig.clearKeys = clearKeys;
       }
 
       await player.unload().catch(() => {});
@@ -199,6 +242,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
         !channel.licenseKey
       ) {
         nativePlaybackRef.current = true;
+        setQualityLabel('N/A');
         video.onerror = () => {
           if (nativePlaybackRef.current && request === requestRef.current) {
             const mediaError = video.error;
@@ -233,10 +277,6 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       await player.load(streamUrl, undefined, mimeType);
       if (request !== requestRef.current) return;
 
-      setAudioLabel('Auto');
-      setQualityLabel('Auto');
-      setSubtitleLabel('Off');
-
       const playbackVideo = videoRef.current;
       if (playbackVideo) {
         playbackVideo.muted = false;
@@ -268,15 +308,54 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   const cycleQuality = () => {
     const player = playerRef.current;
     if (!player) return;
-    const tracks = player.getVariantTracks?.() || [];
-    const heights = Array.from(new Set(tracks.map((track: any) => track.height).filter(Boolean))).sort((a: any, b: any) => b - a);
-    if (!heights.length) return;
-    const nextHeight = heights[(heights.indexOf(Number.parseInt(qualityLabel, 10)) + 1) % heights.length];
-    const track = tracks.find((item: any) => item.height === nextHeight);
-    if (track) {
+    if (nativePlaybackRef.current) {
+      setQualityLabel('N/A');
+      return;
+    }
+
+    const tracks = (player.getVariantTracks?.() || []).filter((track: any) =>
+      Number.isFinite(track.height) &&
+      track.height > 0 &&
+      track.allowedByApplication !== false &&
+      track.allowedByKeySystem !== false
+    );
+    const heights = Array.from(new Set(tracks.map((track: any) => track.height)))
+      .sort((a: number, b: number) => b - a);
+
+    if (!heights.length) {
+      setQualityLabel('N/A');
+      return;
+    }
+
+    const currentHeight = qualityLabel === 'Auto' || qualityLabel === 'N/A'
+      ? null
+      : Number.parseInt(qualityLabel, 10);
+    const currentIndex = currentHeight === null ? -1 : heights.indexOf(currentHeight);
+
+    // Returning to Auto re-enables Shaka's adaptive bitrate selection.
+    if (currentIndex === heights.length - 1) {
+      player.configure({ abr: { enabled: true } });
+      setQualityLabel('Auto');
+      return;
+    }
+
+    const nextHeight = heights[currentIndex + 1];
+    const candidates = tracks.filter((track: any) => track.height === nextHeight);
+    const selectedTrack = candidates.find((track: any) => track.active) ||
+      candidates.reduce((best: any, track: any) =>
+        !best || (track.bandwidth || 0) > (best.bandwidth || 0) ? track : best, null);
+
+    if (!selectedTrack) {
+      setQualityLabel('N/A');
+      return;
+    }
+
+    try {
       player.configure({ abr: { enabled: false } });
-      player.selectVariantTrack(track, true);
+      player.selectVariantTrack(selectedTrack, true);
       setQualityLabel(nextHeight + 'p');
+    } catch (error) {
+      console.error('Quality selection failed:', error);
     }
   };
 
