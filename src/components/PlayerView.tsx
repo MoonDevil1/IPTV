@@ -7,6 +7,50 @@ import { fetchEPG, EPGData } from '../utils/epg';
 import { resolveStream } from '../utils/liveTgProvider';
 import { buildShakaDrmConfig } from '../utils/streamDrm';
 
+function base64UrlToHex(value: string): string {
+  try {
+    const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
+    const binary = atob(normalized + '='.repeat((4 - normalized.length % 4) % 4));
+    if (binary.length !== 16) return '';
+    return Array.from(binary, character => character.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+  } catch {
+    return '';
+  }
+}
+
+/** Parse M3U ClearKey values into Shaka's documented hexadecimal clearKeys map. */
+function parsePlaylistClearKeys(value: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  const add = (kid: string, key: string) => {
+    if (/^[0-9a-f]{32}$/i.test(kid) && /^[0-9a-f]{32}$/i.test(key)) {
+      result[kid.toLowerCase()] = key.toLowerCase();
+    }
+  };
+
+  try {
+    const parsed = JSON.parse(value);
+    const jwks = Array.isArray(parsed?.keys) ? parsed.keys : null;
+    if (jwks) {
+      for (const item of jwks) {
+        if (item?.kty === 'oct' && typeof item.kid === 'string' && typeof item.k === 'string') {
+          add(base64UrlToHex(item.kid), base64UrlToHex(item.k));
+        }
+      }
+    } else if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      for (const [kid, key] of Object.entries(parsed)) {
+        if (typeof key === 'string') add(kid, key);
+      }
+    }
+  } catch {
+    for (const pair of value.split(',')) {
+      const separator = pair.indexOf(':');
+      if (separator > 0) add(pair.slice(0, separator).trim(), pair.slice(separator + 1).trim());
+    }
+  }
+
+  return result;
+}
+
 async function diagnoseDrmKeySystems() {
   const capability = {
     initDataTypes: ['cenc'],
@@ -163,18 +207,13 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
 
       const drmConfig = await buildShakaDrmConfig(resolved?.drm);
       if (request !== requestRef.current) return;
-      if (!resolved?.drm && channel.licenseKey) {
-        const clearKeys: Record<string, string> = {};
-        try {
-          const parsed = JSON.parse(channel.licenseKey);
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) Object.assign(clearKeys, parsed);
-        } catch {
-          channel.licenseKey.split(',').forEach(pair => {
-            const separator = pair.indexOf(':');
-            if (separator > 0) clearKeys[pair.slice(0, separator).trim()] = pair.slice(separator + 1).trim();
-          });
+      // Playlist keys must not be discarded when the resolver also supplies DRM.
+      // Parse both hex KID:key pairs and JWK ClearKey JSON into Shaka's hex map.
+      if (channel.licenseKey) {
+        const playlistKeys = parsePlaylistClearKeys(channel.licenseKey);
+        if (Object.keys(playlistKeys).length) {
+          drmConfig.clearKeys = { ...playlistKeys, ...(drmConfig.clearKeys || {}) };
         }
-        if (Object.keys(clearKeys).length) drmConfig.clearKeys = clearKeys;
       }
 
       await player.unload().catch(() => {});
