@@ -67,8 +67,8 @@ function channelId(name: string, category: string): string {
   return hash([normalize(name), normalize(category)].join('|'));
 }
 
-function sourceId(url: string, headers: Record<string, string>): string {
-  return hash(url + '|' + JSON.stringify(headers));
+function sourceId(source: Omit<ChannelSource, 'id'>): string {
+  return hash(JSON.stringify(source));
 }
 
 function parseTags(value: string): string[] {
@@ -124,7 +124,9 @@ export function parseM3U(content: string): Channel[] {
   } | null = null;
 
   for (const rawLine of lines) {
-    const line = rawLine.trim();
+    // LiveTGTV escapes literal underscores in attribute names, cookies, logos and URLs.
+    // Normalise them before parsing so KODIPROP ClearKey data and signed CDN links survive.
+    const line = rawLine.trim().replace(/\\\\_/g, '_');
     if (!line) continue;
 
     if (line.startsWith('#EXTINF:')) {
@@ -188,8 +190,7 @@ export function parseM3U(content: string): Channel[] {
     const url = line;
     const inferredType = inferType(url);
     const apiChannelId = getApiChannelId(url, current.tvgId);
-    const source: ChannelSource = {
-      id: sourceId(url, current.headers),
+    const sourceData = {
       url,
       server: current.server,
       quality: current.quality,
@@ -199,6 +200,7 @@ export function parseM3U(content: string): Channel[] {
       headers: { ...current.headers },
       apiChannelId,
     };
+    const source: ChannelSource = { id: sourceId(sourceData), ...sourceData };
     const identity = channelId(current.name, current.category);
     const existing = channels.get(identity);
 
