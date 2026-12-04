@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { ArrowLeft, List, Settings, Maximize, X, Search, Star, Play, Loader2, AlertCircle } from 'lucide-react';
+import { ArrowLeft, List, Settings, Maximize, X, Search, Star, Play, Pause, SkipBack, SkipForward, Server, Volume2, Loader2, AlertCircle, Check, SlidersHorizontal } from 'lucide-react';
 import shaka from 'shaka-player/dist/shaka-player.ui.js';
 import 'shaka-player/dist/controls.css';
-import { Channel } from '../utils/m3uParser';
+import { Channel, ChannelSource } from '../utils/m3uParser';
 import { fetchEPG, EPGData } from '../utils/epg';
-import { resolveStream } from '../utils/liveTgProvider';
+import { resolveStream, ResolvedStream } from '../utils/liveTgProvider';
 import { buildShakaDrmConfig } from '../utils/streamDrm';
 
 function base64UrlToHex(value: string): string {
@@ -88,12 +88,19 @@ interface PlayerViewProps {
   channels: Channel[];
   onBack: () => void;
   onChannelChange: (channel: Channel) => void;
+  onOpenSettings: () => void;
 }
 
-export default function PlayerView({ channel, channels, onBack, onChannelChange }: PlayerViewProps) {
+export default function PlayerView({ channel, channels, onBack, onChannelChange, onOpenSettings }: PlayerViewProps) {
   const [epgData, setEpgData] = useState<EPGData | null>(null);
   const [isPlaylistOpen, setIsPlaylistOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [availableSources, setAvailableSources] = useState<ResolvedStream[]>([]);
+  const [activeSourceId, setActiveSourceId] = useState('');
+  const [activeServer, setActiveServer] = useState('');
+  const [drawerTab, setDrawerTab] = useState<'channels' | 'sources'>('channels');
+  const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({});
+  const [isPlaying, setIsPlaying] = useState(true);
   const [audioLabel, setAudioLabel] = useState('Auto');
   const [qualityLabel, setQualityLabel] = useState('Auto');
   const [subtitleLabel, setSubtitleLabel] = useState('Off');
@@ -113,6 +120,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   const playerRef = useRef<shaka.Player | null>(null);
   const requestRef = useRef(0);
   const nativePlaybackRef = useRef(false);
+  const fallbackInProgressRef = useRef(false);
 
   useEffect(() => {
     headersRef.current = channel.headers || {};
@@ -152,6 +160,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       });
       player.addEventListener('error', async (event: any) => {
         const detail = event.detail;
+        if (fallbackInProgressRef.current) return;
         console.error('Shaka playback error:', detail);
         const message = await describeShakaError(detail);
         setPlaybackError(detail?.code ? `Playback error ${detail.code}: ${message}` : message);
@@ -183,11 +192,13 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
     if (player && channel.url) loadStream(player);
   }, [channel.id, channel.url, channelHeadersKey]);
 
-  const loadStream = async (player: shaka.Player) => {
+  const loadStream = async (player: shaka.Player, preferredSourceId?: string) => {
     const request = ++requestRef.current;
     setPlaybackError('');
     setIsLoading(true);
     setNeedsPlay(false);
+    setSourceErrors({});
+    fallbackInProgressRef.current = true;
     nativePlaybackRef.current = false;
 
     try {
@@ -195,97 +206,179 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       setQualityLabel('Auto');
       setSubtitleLabel('Off');
 
-      // Resolve a fresh signed CDN URL and DRM immediately before playback.
+      // Resolve fresh signed links just before playback; never persist expired URLs.
       const resolved = await resolveStream(
         channel.url,
         channel.name,
         channel.tvgId,
         channel.apiChannelId,
+      ).catch(() => null);
+      if (request !== requestRef.current) return;
+
+      const playlistSources: ResolvedStream[] = (channel.sources || []).map((source: ChannelSource, index) => ({
+        id: `playlist-${source.id}`,
+        url: source.url,
+        type: source.manifestType === 'mpd' ? 'mpd'
+          : source.manifestType === 'hls' ? 'hls'
+          : source.manifestType === 'mp4' ? 'mp4'
+          : /\\.mpd(?:$|[?#])/i.test(source.url) ? 'mpd'
+          : /\\.m3u8(?:$|[?#])/i.test(source.url) ? 'hls' : 'mp4',
+        headers: source.headers || {},
+        server: source.server || `Playlist source ${index + 1}`,
+        quality: source.quality,
+        tags: source.tags,
+        licenseKey: source.licenseKey,
+      }));
+
+      const apiSources = resolved?.alternatives?.length
+        ? resolved.alternatives
+        : resolved ? [resolved] : [];
+      let candidates = [...apiSources, ...playlistSources];
+      if (!candidates.some(item => item.url === channel.url)) {
+        candidates.push({
+          id: 'playlist-primary',
+          url: channel.url,
+          type: channel.manifestType === 'mpd' ? 'mpd'
+            : channel.manifestType === 'hls' ? 'hls'
+            : /\\.m3u8(?:$|[?#])/i.test(channel.url) ? 'hls'
+            : /\\.mpd(?:$|[?#])/i.test(channel.url) ? 'mpd'
+            : /\\.(?:mp4|m4v)(?:$|[?#])/i.test(channel.url) ? 'mp4' : 'mp4',
+          headers: channel.headers || {},
+          server: 'Playlist primary',
+          licenseKey: channel.licenseKey,
+        });
+      }
+
+      // Keep every unique source and show it in the in-player server selector.
+      candidates = candidates.filter((item, index, list) =>
+        Boolean(item.url) && list.findIndex(other => other.url === item.url) === index
       );
-      if (request !== requestRef.current) return;
+      setAvailableSources(candidates);
+      if (!candidates.length) throw new Error('No playable source was returned by the channel API or playlist.');
 
-      const streamUrl = resolved?.url || channel.url;
-      const streamType = resolved?.type || channel.manifestType || (/\.(?:mp4|m4v)(?:$|[?#])/i.test(channel.url) ? 'mp4' : '');
-      const streamHeaders = { ...(channel.headers || {}), ...(resolved?.headers || {}) };
-      headersRef.current = streamHeaders;
-
-      const drmConfig = await buildShakaDrmConfig(resolved?.drm);
-      if (request !== requestRef.current) return;
-      // Playlist keys must not be discarded when the resolver also supplies DRM.
-      // Parse both hex KID:key pairs and JWK ClearKey JSON into Shaka's hex map.
-      if (channel.licenseKey) {
-        const playlistKeys = parsePlaylistClearKeys(channel.licenseKey);
-        if (Object.keys(playlistKeys).length) {
-          drmConfig.clearKeys = { ...playlistKeys, ...(drmConfig.clearKeys || {}) };
-        }
+      if (preferredSourceId) {
+        const selected = candidates.find(item => item.id === preferredSourceId);
+        if (selected) candidates = [selected, ...candidates.filter(item => item.id !== preferredSourceId)];
       }
 
-      await player.unload().catch(() => {});
-      if (request !== requestRef.current) return;
-
+      const failures: Record<string, string> = {};
+      let lastError: unknown = null;
       const video = videoRef.current;
-      if (video) {
-        video.onerror = null;
-        video.pause();
-        video.removeAttribute('src');
-        video.load();
-      }
 
-      // Chromium on Windows handles progressive MP4 more reliably through
-      // its native media pipeline than through Shaka's manifest player.
-      // Keep Shaka for MP4 streams that require custom request headers or DRM.
-      if (
-        video &&
-        streamType.toLowerCase() === 'mp4' &&
-        Object.keys(streamHeaders).length === 0 &&
-        !resolved?.drm &&
-        !channel.licenseKey
-      ) {
-        nativePlaybackRef.current = true;
-        setQualityLabel('N/A');
-        video.onerror = () => {
-          if (nativePlaybackRef.current && request === requestRef.current) {
-            const mediaError = video.error;
-            setPlaybackError(
-              mediaError
-                ? `MP4 playback failed (media error ${mediaError.code}). The file may use an unsupported codec or require unavailable access headers.`
-                : 'The MP4 stream could not be played.'
-            );
-            setIsLoading(false);
-          }
-        };
-        video.src = streamUrl;
-        video.load();
+      for (let index = 0; index < candidates.length; index++) {
+        const source = candidates[index];
+        if (request !== requestRef.current) return;
+        const label = source.server || `Server ${index + 1}`;
+        const headers = { ...(source.headers || {}) };
+        headersRef.current = headers;
+
         try {
-          await video.play();
-        } catch {
-          if (request === requestRef.current) setNeedsPlay(true);
+          const drmConfig = await buildShakaDrmConfig(source.drm);
+          if (request !== requestRef.current) return;
+
+          const playlistKey = source.licenseKey || channel.licenseKey;
+          if (playlistKey) {
+            const keys = parsePlaylistClearKeys(playlistKey);
+            if (Object.keys(keys).length) {
+              drmConfig.clearKeys = { ...keys, ...(drmConfig.clearKeys || {}) };
+            }
+          }
+
+          await player.unload().catch(() => {});
+          if (request !== requestRef.current) return;
+
+          if (video) {
+            video.onerror = null;
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+          }
+
+          // Use Chromium's native path for plain MP4 streams; wait for metadata
+          // so failed or inaccessible files can fall through to the next server.
+          if (video && source.type === 'mp4' && Object.keys(headers).length === 0 && !source.drm && !playlistKey) {
+            nativePlaybackRef.current = true;
+            setQualityLabel('N/A');
+            await new Promise<void>((resolve, reject) => {
+              let settled = false;
+              const cleanup = () => {
+                window.clearTimeout(timer);
+                video.removeEventListener('loadedmetadata', onReady);
+                video.removeEventListener('error', onError);
+              };
+              const finish = (error?: Error) => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                error ? reject(error) : resolve();
+              };
+              const onReady = () => finish();
+              const onError = () => finish(new Error(video.error
+                ? `MP4 media error ${video.error.code}`
+                : 'The MP4 stream could not be loaded.'));
+              const timer = window.setTimeout(() => finish(new Error('MP4 source timed out while loading.')), 12000);
+              video.addEventListener('loadedmetadata', onReady, { once: true });
+              video.addEventListener('error', onError, { once: true });
+              video.src = source.url;
+              video.load();
+              video.play().catch(() => { /* The explicit Play button handles autoplay restrictions. */ });
+              if (video.readyState >= 1) finish();
+            });
+            if (request !== requestRef.current) return;
+            try { await video.play(); } catch { setNeedsPlay(true); }
+          } else {
+            player.configure({
+              drm: drmConfig,
+              abr: { enabled: true },
+              streaming: { bufferingGoal: 20, rebufferingGoal: 2, bufferBehind: 30 },
+            });
+            const mimeType = source.type === 'mpd' ? 'application/dash+xml'
+              : source.type === 'hls' ? 'application/x-mpegurl' : undefined;
+            nativePlaybackRef.current = false;
+            await player.load(source.url, undefined, mimeType);
+            if (request !== requestRef.current) return;
+            if (video) {
+              video.muted = false;
+              try { await video.play(); } catch { setNeedsPlay(true); }
+            }
+          }
+
+          if (request !== requestRef.current) return;
+          fallbackInProgressRef.current = false;
+          setActiveSourceId(source.id);
+          setActiveServer(label);
+          setPlaybackError('');
+          setIsLoading(false);
+          setIsPlaying(Boolean(video && !video.paused));
+          setSourceErrors(failures);
+          return;
+        } catch (error) {
+          if (request !== requestRef.current) return;
+          const description = error instanceof Error ? error.message : 'Source failed';
+          failures[source.id] = description;
+          lastError = error;
+          console.warn(`Source ${label} failed; trying next available source.`, error);
+          await player.unload().catch(() => {});
         }
-        if (request === requestRef.current) setIsLoading(false);
-        return;
       }
 
-      player.configure({
-        drm: drmConfig,
-        abr: { enabled: true },
-        streaming: { bufferingGoal: 20, rebufferingGoal: 2, bufferBehind: 30 },
-      });
-
-      const mimeType = streamType === 'mpd' ? 'application/dash+xml'
-        : streamType === 'hls' ? 'application/x-mpegurl' : undefined;
-      nativePlaybackRef.current = false;
-      await player.load(streamUrl, undefined, mimeType);
-      if (request !== requestRef.current) return;
-
-      const playbackVideo = videoRef.current;
-      if (playbackVideo) {
-        playbackVideo.muted = false;
-        try { await playbackVideo.play(); }
-        catch { setNeedsPlay(true); }
-      }
+      fallbackInProgressRef.current = false;
+      setSourceErrors(failures);
+      const lastMessage = await describeShakaError(lastError);
+      const tried = candidates.length;
+      const errorSummary = Object.entries(failures)
+        .map(([id, reason]) => {
+          const label = candidates.find(item => item.id === id)?.server || 'Source';
+          return `${label}: ${reason}`;
+        })
+        .join(' · ');
+      setPlaybackError(tried > 1
+        ? `All ${tried} available sources failed. ${errorSummary || lastMessage}`
+        : lastMessage || 'The stream could not be played.');
       setIsLoading(false);
     } catch (error: any) {
       if (request !== requestRef.current) return;
+      fallbackInProgressRef.current = false;
       console.error('Error loading stream:', error);
       const message = await describeShakaError(error);
       const code = error?.code ? ` (Shaka code ${error.code})` : '';
