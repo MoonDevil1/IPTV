@@ -13,6 +13,7 @@ Download the latest published installer from the [GitHub Releases page](https://
 - Black, Vega-inspired player with a slide-in channel list, previous/next channel controls and a dedicated server/source drawer.
 - Source selection displays server, quality/tags, active source and failed-source state.
 - HLS and DASH playback through Shaka, plus native progressive MP4 playback where appropriate.
+- Stream URLs without a reliable extension are handed to Shaka for manifest auto-detection instead of being assumed to be MP4.
 - M3U entries with repeated channel names are grouped into one channel while retaining every unique URL as an alternative source.
 - LiveTGTV V1 sources and V2 verified relay servers are collected; playback tries available sources sequentially and falls back to playlist entries.
 - Fresh signed stream URLs are requested at playback time, rather than saving temporary URLs to the library.
