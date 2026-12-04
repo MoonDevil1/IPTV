@@ -20,6 +20,7 @@ export interface ResolvedStream {
   server: string;
   quality?: string;
   tags?: string[];
+  licenseKey?: string | null;
   alternatives?: ResolvedStream[];
 }
 
