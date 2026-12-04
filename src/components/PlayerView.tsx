@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { ArrowLeft, List, Settings, Maximize, X, Search, Star, Play, Pause, SkipBack, SkipForward, Server, Volume2, Loader2, AlertCircle, Check, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, List, Settings, Maximize, X, Search, Star, Play, Pause, SkipBack, SkipForward, Server, Volume2, Loader2, AlertCircle, Check, RefreshCw } from 'lucide-react';
 import shaka from 'shaka-player/dist/shaka-player.ui.js';
 import { Channel, ChannelSource } from '../utils/m3uParser';
 import { fetchEPG, EPGData } from '../utils/epg';
