@@ -153,6 +153,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
 
   useEffect(() => {
     let disposed = false;
+    let videoErrorHandler: (() => void) | null = null;
     const setup = async () => {
       if (!videoRef.current || !shaka.Player.isBrowserSupported()) {
         setPlaybackError('This device does not support the required video playback engine.');
@@ -185,6 +186,23 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         setIsLoading(false);
       });
       player.addEventListener('buffering', (event: any) => setIsLoading(Boolean(event.buffering)));
+      const video = videoRef.current;
+      if (video) {
+        videoErrorHandler = () => {
+          if (fallbackInProgressRef.current) return;
+          const nextIndex = activeSourceIndexRef.current + 1;
+          const nextSource = sourceQueueRef.current[nextIndex];
+          if (nextSource && loadStreamRef.current) {
+            fallbackInProgressRef.current = true;
+            setPlaybackError(`Stream interrupted. Trying ${nextSource.server || 'the next source'}…`);
+            void loadStreamRef.current(player, nextSource.id);
+          } else if (nativePlaybackRef.current) {
+            setPlaybackError('This stream stopped or became unavailable.');
+            setIsLoading(false);
+          }
+        };
+        video.addEventListener('error', videoErrorHandler);
+      }
       // The app renders its own Vega-style player controls over the video.
     };
     setup().catch(error => {
@@ -197,6 +215,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       requestRef.current++;
       const player = playerRef.current;
       playerRef.current = null;
+      if (videoErrorHandler && videoRef.current) videoRef.current.removeEventListener('error', videoErrorHandler);
       if (player) player.destroy();
     };
   }, []);
