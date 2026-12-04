@@ -287,9 +287,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         type: source.manifestType === 'mpd' ? 'mpd'
           : source.manifestType === 'hls' ? 'hls'
           : source.manifestType === 'mp4' ? 'mp4'
-          : /\\.mpd(?:$|[?#])/i.test(source.url) ? 'mpd'
-          : /\\.m3u8(?:$|[?#])/i.test(source.url) ? 'hls'
-          : /\\.(?:mp4|m4v)(?:$|[?#])/i.test(source.url) ? 'mp4' : 'auto',
+          : /\.mpd(?:$|[?#])/i.test(source.url) ? 'mpd'
+          : /\.m3u8(?:$|[?#])/i.test(source.url) ? 'hls'
+          : /\.(?:mp4|m4v)(?:$|[?#])/i.test(source.url) ? 'mp4' : 'auto',
         headers: source.headers || {},
         server: source.server || `Playlist source ${index + 1}`,
         quality: source.quality,
@@ -307,9 +307,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
           url: channel.url,
           type: channel.manifestType === 'mpd' ? 'mpd'
             : channel.manifestType === 'hls' ? 'hls'
-            : /\\.m3u8(?:$|[?#])/i.test(channel.url) ? 'hls'
-            : /\\.mpd(?:$|[?#])/i.test(channel.url) ? 'mpd'
-            : /\\.(?:mp4|m4v)(?:$|[?#])/i.test(channel.url) ? 'mp4' : 'mp4',
+            : /\.m3u8(?:$|[?#])/i.test(channel.url) ? 'hls'
+            : /\.mpd(?:$|[?#])/i.test(channel.url) ? 'mpd'
+            : /\.(?:mp4|m4v)(?:$|[?#])/i.test(channel.url) ? 'mp4' : 'auto',
           headers: channel.headers || {},
           server: 'Playlist primary',
           licenseKey: channel.licenseKey,
