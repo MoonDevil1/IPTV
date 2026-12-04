@@ -300,6 +300,13 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       setAvailableSources(candidates);
       if (!candidates.length) {
         if (providerEmbedUrl) {
+          await player.unload().catch(() => {});
+          const previousVideo = videoRef.current;
+          if (previousVideo) {
+            previousVideo.pause();
+            previousVideo.removeAttribute('src');
+            previousVideo.load();
+          }
           fallbackInProgressRef.current = false;
           setIframeUrl(providerEmbedUrl);
           setActiveSourceId('embed');
@@ -684,7 +691,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
           </div>
         </div>}
 
-        {epgData?.current && !playbackError && !isLoading && <div className="vega-programme">
+        {epgData?.current && !iframeUrl && !playbackError && !isLoading && <div className="vega-programme">
           <div className="vega-programme-top"><span className="vega-programme-live">LIVE</span><span>{formatTime(epgData.current.start)} – {formatTime(epgData.current.stop)}</span></div>
           <div className="vega-programme-title">{epgData.current.title}</div>
           <div className="vega-programme-track"><span style={{ width: `${epgData.progress}%` }} /></div>
