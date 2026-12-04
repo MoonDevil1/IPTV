@@ -100,13 +100,7 @@ export default function App() {
   return (
     <div className="h-screen w-screen overflow-hidden bg-zinc-950">
       {view === 'home' && (
-        <HomeView
-          playlists={playlists}
-          setPlaylists={setPlaylists}
-          onOpenPlaylist={openPlaylist}
-          onRefreshPlaylist={refreshPlaylist}
-          onOpenSettings={openSettings}
-        />
+        <HomeView playlists={playlists} setPlaylists={setPlaylists} onOpenPlaylist={openPlaylist} />
       )}
       {view === 'playlist' && currentPlaylist && (
         <PlaylistView
@@ -131,6 +125,7 @@ export default function App() {
           channels={allChannels}
           onBack={goBack}
           onChannelChange={setCurrentChannel}
+          onOpenSettings={openSettings}
         />
       )}
     </div>
