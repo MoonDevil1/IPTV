@@ -101,6 +101,12 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
   const [drawerTab, setDrawerTab] = useState<'channels' | 'sources'>('channels');
   const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({});
   const [isPlaying, setIsPlaying] = useState(true);
+  const [availableSources, setAvailableSources] = useState<ResolvedStream[]>([]);
+  const [activeSourceId, setActiveSourceId] = useState('');
+  const [activeServer, setActiveServer] = useState('');
+  const [drawerTab, setDrawerTab] = useState<'channels' | 'sources'>('channels');
+  const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({});
+  const [isPlaying, setIsPlaying] = useState(true);
   const [audioLabel, setAudioLabel] = useState('Auto');
   const [qualityLabel, setQualityLabel] = useState('Auto');
   const [subtitleLabel, setSubtitleLabel] = useState('Off');
@@ -110,6 +116,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
   const [volumePercent, setVolumePercent] = useState(100);
   const headersRef = useRef<Record<string, string>>(channel.headers || {});
   const channelHeadersKey = JSON.stringify(channel.headers || {});
+  const channelSourcesKey = JSON.stringify(channel.sources || []);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
   const [favoriteOnly, setFavoriteOnly] = useState(false);
@@ -161,6 +168,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       player.addEventListener('error', async (event: any) => {
         const detail = event.detail;
         if (fallbackInProgressRef.current) return;
+        if (fallbackInProgressRef.current) return;
         console.error('Shaka playback error:', detail);
         const message = await describeShakaError(detail);
         setPlaybackError(detail?.code ? `Playback error ${detail.code}: ${message}` : message);
@@ -190,7 +198,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
   useEffect(() => {
     const player = playerRef.current;
     if (player && channel.url) loadStream(player);
-  }, [channel.id, channel.url, channelHeadersKey]);
+  }, [channel.id, channel.url, channelHeadersKey, channelSourcesKey]);
 
   const loadStream = async (player: shaka.Player, preferredSourceId?: string) => {
     const request = ++requestRef.current;
@@ -466,6 +474,13 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
     }
   };
 
+  const togglePlayback = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) video.play().catch(() => setNeedsPlay(true));
+    else video.pause();
+  };
+
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
     else document.exitFullscreen().catch(() => {});
@@ -523,66 +538,142 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
   }, [channels, channel.id, onChannelChange]);
 
   return (
-    <div className="h-full w-full flex flex-col bg-black relative">
-      <div className="absolute top-0 left-0 right-0 h-16 bg-zinc-950/80 backdrop-blur-md border-b border-white/5 z-30 flex items-center justify-between px-6">
-        <button onClick={onBack} className="btn-icon flex items-center gap-2 px-3 py-2 rounded-md text-zinc-400 hover:text-white"><ArrowLeft size={18} /><span className="text-sm font-medium">Back</span></button>
-        <div className="flex items-center gap-3 absolute left-1/2 -translate-x-1/2 min-w-0 max-w-[45%]">
-          {channel.logo && <img src={channel.logo} alt="" className="w-8 h-8 rounded bg-zinc-900 object-contain p-1 border border-zinc-800" onError={e => { e.currentTarget.style.display = 'none'; }} />}
-          <span className="text-sm font-semibold text-zinc-100 tracking-tight truncate hidden sm:block">{channel.name}</span>
+    <div id="player-stage" className="vega-player h-full w-full relative overflow-hidden bg-black text-white">
+      <div className="vega-player-top">
+        <button onClick={onBack} className="vega-icon-button" aria-label="Back to channels" title="Back"><ArrowLeft size={19} /></button>
+        <div className="vega-now-playing">
+          <div className="vega-channel-logo">
+            {channel.logo ? <img src={channel.logo} alt="" onError={event => { event.currentTarget.style.display = 'none'; }} /> : <span>{channel.name.slice(0, 1).toUpperCase()}</span>}
+          </div>
+          <div className="vega-channel-heading">
+            <div className="vega-channel-title">{channel.name}</div>
+            <div className="vega-channel-meta"><span className="vega-live-dot" /> LIVE <span className="vega-meta-separator">·</span> {channel.category || 'Live TV'}{activeServer ? <><span className="vega-meta-separator">·</span> {activeServer}</> : null}</div>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => setIsPlaylistOpen(!isPlaylistOpen)} className="btn-icon p-2 rounded-md text-zinc-400 hover:text-white" title="Channels, categories and favourites"><List size={18} /></button>
+        <div className="vega-top-actions">
+          <button onClick={() => { setDrawerTab('sources'); setIsPlaylistOpen(true); }} className="vega-pill-button" title="Choose a stream source"><Server size={15} /><span>Sources</span>{availableSources.length > 0 && <small>{availableSources.length}</small>}</button>
           <div className="relative">
-            <button onClick={() => setIsSettingsOpen(!isSettingsOpen)} className="btn-icon p-2 rounded-md text-zinc-400 hover:text-white" title="Settings"><Settings size={18} /></button>
-            {isSettingsOpen && <div className="absolute right-0 top-full mt-2 w-56 bg-zinc-900 border border-zinc-800 rounded-lg shadow-2xl py-1 z-50">
-              <div className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-zinc-800 mb-1">Playback</div>
-              <button onClick={cycleAudio} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 flex justify-between">Audio <span className="text-xs text-zinc-500">{audioLabel}</span></button>
-              <button onClick={cycleQuality} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 flex justify-between">Quality <span className="text-xs text-zinc-500">{qualityLabel}</span></button>
-              <button onClick={toggleSubtitles} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 flex justify-between">Subtitles <span className="text-xs text-zinc-500">{subtitleLabel}</span></button>
-              <div className="border-t border-zinc-800 my-1" />
-              <button onClick={toggleFullscreen} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 flex items-center gap-2"><Maximize size={14} /> Fullscreen</button>
+            <button onClick={() => setIsSettingsOpen(!isSettingsOpen)} className="vega-icon-button" aria-label="Player settings" title="Player settings"><Settings size={18} /></button>
+            {isSettingsOpen && <div className="vega-menu">
+              <div className="vega-menu-label">Playback</div>
+              <button onClick={cycleAudio}>Audio <span>{audioLabel}</span></button>
+              <button onClick={cycleQuality}>Quality <span>{qualityLabel}</span></button>
+              <button onClick={toggleSubtitles}>Subtitles <span>{subtitleLabel}</span></button>
+              <div className="vega-menu-divider" />
+              <button onClick={() => { setIsSettingsOpen(false); onOpenSettings(); }}>Network & DNS <span>Settings</span></button>
+              <button onClick={toggleFullscreen}><Maximize size={14} /> Fullscreen</button>
             </div>}
           </div>
-          <button onClick={toggleFullscreen} className="btn-icon p-2 rounded-md text-zinc-400 hover:text-white" title="Fullscreen"><Maximize size={18} /></button>
+          <button onClick={toggleFullscreen} className="vega-icon-button" aria-label="Fullscreen" title="Fullscreen"><Maximize size={18} /></button>
         </div>
       </div>
 
-      <div className="flex-1 video-area flex items-center justify-center relative min-h-0" onWheel={event => { event.preventDefault(); const video = videoRef.current; if (!video) return; const next = Math.max(0, Math.min(1, video.volume + (event.deltaY < 0 ? 0.05 : -0.05))); video.volume = next; setVolumePercent(Math.round(next * 100)); }}>
-        <video ref={videoRef} className="w-full h-full object-contain" playsInline autoPlay onVolumeChange={event => setVolumePercent(Math.round(event.currentTarget.volume * 100))} />
-        <div className="absolute bottom-5 right-5 z-10 rounded-md border border-zinc-700 bg-zinc-950/80 px-3 py-1.5 text-xs text-zinc-200 pointer-events-none">Mouse wheel: Volume {volumePercent}%</div>
-        {(isLoading || playbackError || needsPlay) && <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 p-6 text-center">
-          <div className="max-w-lg">
-            {isLoading ? <><Loader2 className="mx-auto mb-3 animate-spin text-zinc-300" size={30} /><p className="text-sm text-zinc-200">Connecting to {channel.name}…</p></> :
-              needsPlay ? <button onClick={() => { videoRef.current?.play().then(() => setNeedsPlay(false)).catch(() => setPlaybackError('Playback was blocked by the system.')); }} className="inline-flex items-center gap-2 rounded-md bg-white px-4 py-2 text-sm font-semibold text-black"><Play size={16} /> Play stream</button> :
-              <><AlertCircle className="mx-auto mb-3 text-red-400" size={30} /><p className="text-sm font-semibold text-white">Unable to play this channel</p><p className="mt-2 break-words text-xs text-zinc-400">{playbackError}</p><button onClick={() => playerRef.current && loadStream(playerRef.current)} className="mt-4 rounded-md border border-zinc-700 px-4 py-2 text-xs text-zinc-200 hover:bg-zinc-800">Retry</button></>}
+      <div className="vega-video-stage" onWheel={event => {
+        event.preventDefault();
+        const video = videoRef.current;
+        if (!video) return;
+        const next = Math.max(0, Math.min(1, video.volume + (event.deltaY < 0 ? 0.05 : -0.05)));
+        video.volume = next;
+        setVolumePercent(Math.round(next * 100));
+      }}>
+        <video
+          ref={videoRef}
+          className="vega-video"
+          playsInline
+          autoPlay
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => setIsPlaying(false)}
+          onVolumeChange={event => setVolumePercent(Math.round(event.currentTarget.volume * 100))}
+        />
+
+        {(isLoading || playbackError || needsPlay) && <div className="vega-playback-state">
+          <div className="vega-state-content">
+            {isLoading ? <><Loader2 className="vega-loading-icon" size={28} /><p>Connecting to {channel.name}</p><span>{availableSources.length > 1 ? `Checking ${availableSources.length} available sources` : 'Preparing live stream'}</span></> :
+              needsPlay ? <><button onClick={() => videoRef.current?.play().then(() => setNeedsPlay(false)).catch(() => setPlaybackError('Playback was blocked by the system.'))} className="vega-primary-button"><Play size={16} /> Play stream</button><span>Playback needs a click to start</span></> :
+              <><AlertCircle size={28} className="vega-error-icon" /><h2>Unable to play this channel</h2><p>{playbackError}</p><div className="vega-error-actions"><button onClick={() => playerRef.current && loadStream(playerRef.current)} className="vega-primary-button"><RefreshCw size={14} /> Retry all sources</button><button onClick={() => { setDrawerTab('sources'); setIsPlaylistOpen(true); }} className="vega-secondary-button"><Server size={14} /> Choose source</button></div></>}
           </div>
         </div>}
-        {epgData?.current && !playbackError && !isLoading && <div className="absolute bottom-6 left-6 right-6 z-10 pointer-events-none"><div className="bg-zinc-950/90 backdrop-blur-md border border-zinc-800 rounded-lg p-4 shadow-2xl pointer-events-auto max-w-2xl mx-auto">
-          <div className="flex items-center gap-4 mb-3"><span className="px-2 py-0.5 rounded bg-red-500/10 border border-red-500/20 text-red-400 text-[10px] font-semibold uppercase">Live</span><span className="text-xs font-mono text-zinc-500">{formatTime(epgData.current.start)} - {formatTime(epgData.current.stop)}</span></div>
-          <div className="h-1 progress-track rounded-full overflow-hidden mb-3"><div className="h-full progress-fill rounded-full" style={{ width: `${epgData.progress}%` }} /></div>
-          <div className="text-sm font-medium text-zinc-100">{epgData.current.title}</div>
-          {epgData.next && <div className="text-xs text-zinc-500 mt-1">Up next: {epgData.next.title} at {formatTime(epgData.next.start)}</div>}
-        </div></div>}
+
+        {epgData?.current && !playbackError && !isLoading && <div className="vega-programme">
+          <div className="vega-programme-top"><span className="vega-programme-live">LIVE</span><span>{formatTime(epgData.current.start)} – {formatTime(epgData.current.stop)}</span></div>
+          <div className="vega-programme-title">{epgData.current.title}</div>
+          <div className="vega-programme-track"><span style={{ width: `${epgData.progress}%` }} /></div>
+          {epgData.next && <div className="vega-programme-next">Up next <strong>{epgData.next.title}</strong> · {formatTime(epgData.next.start)}</div>}
+        </div>}
       </div>
 
-      <div className={`slide-panel ${isPlaylistOpen ? 'open' : 'closed'} absolute top-0 right-0 bottom-0 w-80 max-w-[90vw] bg-zinc-950/95 backdrop-blur-xl border-l border-zinc-800 z-40 flex flex-col shadow-2xl`}>
-        <div className="h-16 border-b border-zinc-800 flex items-center justify-between px-4 flex-shrink-0"><span className="text-xs font-semibold uppercase tracking-wider text-zinc-300">Browse channels</span><button onClick={() => setIsPlaylistOpen(false)} className="btn-icon p-1.5 rounded text-zinc-400 hover:text-white"><X size={18} /></button></div>
-        <div className="p-3 border-b border-zinc-800 space-y-3">
-          <div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search channels" className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-zinc-600" /></div>
-          <div className="flex gap-2"><button onClick={() => setFavoriteOnly(false)} className={`rounded px-3 py-1.5 text-xs ${!favoriteOnly ? 'bg-zinc-700 text-white' : 'bg-zinc-900 text-zinc-400'}`}>All channels</button><button onClick={() => setFavoriteOnly(true)} className={`inline-flex items-center gap-1 rounded px-3 py-1.5 text-xs ${favoriteOnly ? 'bg-zinc-700 text-white' : 'bg-zinc-900 text-zinc-400'}`}><Star size={12} /> Favourites</button></div>
-          <select value={category} onChange={e => setCategory(e.target.value)} className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200 outline-none"><option value="All">All categories</option>{categories.slice(1).map(item => <option key={item} value={item}>{item}</option>)}</select>
+      <div className="vega-player-dock">
+        <div className="vega-dock-channel">
+          <span className="vega-dock-category">{channel.category || 'Live television'}</span>
+          <strong>{channel.name}</strong>
+          <span className="vega-dock-source">{activeServer || (availableSources.length ? `${availableSources.length} sources available` : 'Live stream')}</span>
         </div>
-        <div className="flex-1 overflow-y-auto p-2">
-          {visibleChannels.map(ch => <div key={ch.id} className={`channel-row flex items-center gap-3 px-3 py-2.5 rounded ${channel.id === ch.id ? 'active' : 'border-l-2 border-transparent'}`}>
-            <button onClick={() => { onChannelChange(ch); setIsPlaylistOpen(false); }} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-              {ch.logo ? <img src={ch.logo} alt="" className="w-8 h-8 rounded bg-zinc-900 object-contain p-1 border border-zinc-800 flex-shrink-0" onError={e => { e.currentTarget.style.visibility = 'hidden'; }} /> : <div className="w-8 h-8 rounded bg-zinc-900 border border-zinc-800 flex-shrink-0" />}
-              <span className="min-w-0 flex-1"><span className={`block truncate text-sm font-medium ${channel.id === ch.id ? 'text-white' : 'text-zinc-300'}`}>{ch.name}</span><span className="block truncate text-xs text-zinc-500">{ch.category}</span></span>
-            </button>
-            <button onClick={() => setFavorites(current => current.includes(ch.id) ? current.filter(id => id !== ch.id) : [...current, ch.id])} className={favorites.includes(ch.id) ? 'text-yellow-400' : 'text-zinc-600 hover:text-yellow-400'} title="Toggle favourite"><Star size={15} fill={favorites.includes(ch.id) ? 'currentColor' : 'none'} /></button>
-          </div>)}
-          {!visibleChannels.length && <p className="px-3 py-8 text-center text-xs text-zinc-500">No channels found.</p>}
+        <div className="vega-dock-center">
+          <button onClick={() => changeChannelBy(-1)} className="vega-icon-button" title="Previous channel"><SkipBack size={18} /></button>
+          <button onClick={togglePlayback} className="vega-play-button" title={isPlaying ? 'Pause' : 'Play'}>{isPlaying ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}</button>
+          <button onClick={() => changeChannelBy(1)} className="vega-icon-button" title="Next channel"><SkipForward size={18} /></button>
+        </div>
+        <div className="vega-dock-actions">
+          <label className="vega-volume-control" title="Volume">
+            <Volume2 size={16} />
+            <input type="range" min="0" max="100" step="1" value={volumePercent} onChange={event => {
+              const value = Number(event.target.value);
+              if (videoRef.current) videoRef.current.volume = value / 100;
+              setVolumePercent(value);
+            }} aria-label="Volume" />
+            <span>{volumePercent}%</span>
+          </label>
+          <button onClick={() => { setDrawerTab('channels'); setIsPlaylistOpen(true); }} className="vega-pill-button" title="Browse channels"><List size={15} /><span>Channels</span></button>
+          <button onClick={() => { setDrawerTab('sources'); setIsPlaylistOpen(true); }} className="vega-pill-button" title="Select playback source"><Server size={15} /><span>Servers</span></button>
         </div>
       </div>
+
+      <div className={`vega-side-panel ${isPlaylistOpen ? 'visible' : ''}`} aria-hidden={!isPlaylistOpen}>
+        <div className="vega-panel-header">
+          <div><span className="vega-panel-eyebrow">Live library</span><h2>{drawerTab === 'channels' ? 'Channels' : 'Playback sources'}</h2></div>
+          <button onClick={() => setIsPlaylistOpen(false)} className="vega-icon-button" aria-label="Close panel"><X size={18} /></button>
+        </div>
+        <div className="vega-panel-tabs">
+          <button onClick={() => setDrawerTab('channels')} className={drawerTab === 'channels' ? 'active' : ''}>Channels <span>{channels.length}</span></button>
+          <button onClick={() => setDrawerTab('sources')} className={drawerTab === 'sources' ? 'active' : ''}>Servers <span>{availableSources.length}</span></button>
+        </div>
+
+        {drawerTab === 'channels' ? <>
+          <div className="vega-panel-filters">
+            <div className="vega-search"><Search size={14} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search channels" /></div>
+            <select value={category} onChange={event => setCategory(event.target.value)} aria-label="Channel category">
+              {categories.map(item => <option key={item} value={item}>{item === 'All' ? 'All categories' : item}</option>)}
+            </select>
+            <button onClick={() => setFavoriteOnly(!favoriteOnly)} className={`vega-favorites-filter ${favoriteOnly ? 'active' : ''}`}><Star size={13} fill={favoriteOnly ? 'currentColor' : 'none'} /> Favourites</button>
+          </div>
+          <div className="vega-panel-list">
+            {visibleChannels.map((item, index) => <div key={item.id} className={`vega-channel-row ${item.id === channel.id ? 'selected' : ''}`}>
+              <button onClick={() => { onChannelChange(item); setIsPlaylistOpen(false); }} className="vega-channel-select">
+                <span className="vega-channel-index">{String(index + 1).padStart(2, '0')}</span>
+                <span className="vega-row-logo">{item.logo ? <img src={item.logo} alt="" loading="lazy" onError={event => { event.currentTarget.style.display = 'none'; }} /> : item.name.slice(0, 1).toUpperCase()}</span>
+                <span className="vega-row-copy"><strong>{item.name}</strong><small>{item.category || 'Uncategorized'}{item.sources?.length > 1 ? ` · ${item.sources.length} sources` : ''}</small></span>
+              </button>
+              <button onClick={() => setFavorites(current => current.includes(item.id) ? current.filter(id => id !== item.id) : [...current, item.id])} className={`vega-row-favorite ${favorites.includes(item.id) ? 'active' : ''}`} title="Toggle favourite"><Star size={14} fill={favorites.includes(item.id) ? 'currentColor' : 'none'} /></button>
+            </div>)}
+            {!visibleChannels.length && <div className="vega-empty-state">No channels found.</div>}
+          </div>
+        </> : <>
+          <div className="vega-panel-note">Signed LiveTGTV links are refreshed when you retry or switch a server. Playlist alternatives remain available as fallbacks.</div>
+          <div className="vega-panel-list vega-source-list">
+            {availableSources.map((source, index) => {
+              const selected = activeSourceId === source.id;
+              const failed = Boolean(sourceErrors[source.id]);
+              return <button key={source.id} onClick={() => { setIsPlaylistOpen(false); loadStream(playerRef.current!, source.id); }} className={`vega-source-row ${selected ? 'selected' : ''}`}>
+                <span className="vega-source-icon"><Server size={16} /></span>
+                <span className="vega-row-copy"><strong>{source.server || `Source ${index + 1}`}</strong><small>{[source.quality, ...(source.tags || [])].filter(Boolean).join(' · ') || source.type.toUpperCase()}</small><em>{selected ? 'Currently playing' : failed ? 'Failed on last attempt' : 'Not tested yet'}</em></span>
+                {selected ? <Check size={16} /> : failed ? <AlertCircle size={15} className="vega-source-error" /> : <Server size={14} className="vega-source-arrow" />}
+              </button>;
+            })}
+            {!availableSources.length && <div className="vega-empty-state">Source list is loading. Retry the channel to refresh its available servers.</div>}
+          </div>
+        </>}
+      </div>
+      {isPlaylistOpen && <button aria-label="Close channel panel" className="vega-panel-backdrop" onClick={() => setIsPlaylistOpen(false)} />}
     </div>
   );
 }
