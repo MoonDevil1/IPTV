@@ -126,7 +126,7 @@ export function parseM3U(content: string): Channel[] {
   for (const rawLine of lines) {
     // LiveTGTV escapes literal underscores in attribute names, cookies, logos and URLs.
     // Normalise them before parsing so KODIPROP ClearKey data and signed CDN links survive.
-    const line = rawLine.trim().replace(/\\\\_/g, '_');
+    const line = rawLine.trim().replace(/\\_/g, '_');
     if (!line) continue;
 
     if (line.startsWith('#EXTINF:')) {
