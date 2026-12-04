@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { ArrowLeft, List, Settings, Maximize, X, Search, Star, Play, Pause, SkipBack, SkipForward, Server, Volume2, Loader2, AlertCircle, Check, SlidersHorizontal } from 'lucide-react';
 import shaka from 'shaka-player/dist/shaka-player.ui.js';
-import 'shaka-player/dist/controls.css';
 import { Channel, ChannelSource } from '../utils/m3uParser';
 import { fetchEPG, EPGData } from '../utils/epg';
 import { resolveStream, ResolvedStream } from '../utils/liveTgProvider';
@@ -169,11 +168,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         setIsLoading(false);
       });
       player.addEventListener('buffering', (event: any) => setIsLoading(Boolean(event.buffering)));
-      const video = videoRef.current;
-      if (video.parentElement) {
-        const ui = new shaka.ui.Overlay(player, video.parentElement, video);
-        ui.configure({ addSeekBar: false, controlPanelElements: ['play_pause', 'mute', 'volume', 'fullscreen'] });
-      }
+      // The app renders its own Vega-style player controls over the video.
     };
     setup().catch(error => {
       console.error('Player initialization failed:', error);
