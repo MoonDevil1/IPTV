@@ -118,7 +118,7 @@ export default function App() {
         />
       )}
       {view === 'settings' && <SettingsView onBack={backFromSettings} />}
-      <TextSizeControl size={fontSize} onChange={setFontSize} />
+      {view !== 'player' && <TextSizeControl size={fontSize} onChange={setFontSize} />}
       {view === 'player' && currentChannel && (
         <PlayerView
           channel={currentChannel}
