@@ -174,28 +174,26 @@ export async function resolveStream(
   if (!ids.length) return null;
 
   try {
-    // When the source only has a label/name, search both catalogues to find
-    // the numeric ID. Keep all candidates because V1 and V2 ID spaces overlap.
-    if (!ids.some(isNumeric)) {
-      const searchCatalogue = async (base: string) => {
-        try {
-          const response = await fetch(base + '?q=' + encodeURIComponent(channelName), {
-            cache: 'no-store',
-            headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
-          });
-          if (!response.ok) return '';
-          const catalogue = await response.json() as { channels?: Array<{ id?: string | number; name?: string }> };
-          const exact = catalogue.channels?.find(item => normalizeName(item.name || '') === normalizedName);
-          const partial = exact || catalogue.channels?.find(item => normalizeName(item.name || '').includes(normalizedName));
-          return partial?.id === undefined ? '' : String(partial.id);
-        } catch { return ''; }
-      };
-      const [v1Id, v2Id] = await Promise.all([
-        searchCatalogue(CHANNEL_API_URL),
-        searchCatalogue(CHANNEL_V2_API_URL),
-      ]);
-      ids = Array.from(new Set([v1Id, v2Id, ...ids].filter(Boolean)));
-    }
+    // Always query each catalogue by name: V1 and V2 have independent
+    // numeric IDs, so a numeric tvg-id must not suppress V2 discovery.
+    const searchCatalogue = async (base: string) => {
+      try {
+        const response = await fetch(base + '?q=' + encodeURIComponent(channelName), {
+          cache: 'no-store',
+          headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+        });
+        if (!response.ok) return '';
+        const catalogue = await response.json() as { channels?: Array<{ id?: string | number; name?: string }> };
+        const exact = catalogue.channels?.find(item => normalizeName(item.name || '') === normalizedName);
+        const partial = exact || catalogue.channels?.find(item => normalizeName(item.name || '').includes(normalizedName));
+        return partial?.id === undefined ? '' : String(partial.id);
+      } catch { return ''; }
+    };
+    const [v1Id, v2Id] = await Promise.all([
+      searchCatalogue(CHANNEL_API_URL),
+      searchCatalogue(CHANNEL_V2_API_URL),
+    ]);
+    ids = Array.from(new Set([v1Id, v2Id, ...ids].filter(Boolean)));
 
     const results = await Promise.all(ids.map(async id => {
       const [v1, v2] = await Promise.all([
