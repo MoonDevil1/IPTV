@@ -643,7 +643,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
   return (
     <div
       id="player-stage"
-      className={`vega-player h-full w-full relative overflow-hidden bg-black text-white ${controlsVisible || isPlaylistOpen || isSettingsOpen ? 'controls-visible' : 'controls-hidden'}`}
+      className={`vega-player h-full w-full relative overflow-hidden bg-black text-white ${controlsVisible || isPlaylistOpen || isSettingsOpen ? 'vega-controls-visible' : 'vega-controls-hidden'}`}
       onMouseMove={showPlayerControls}
       onTouchStart={showPlayerControls}
     >
