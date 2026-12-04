@@ -32,12 +32,26 @@ export interface Playlist {
 }
 
 function attribute(line: string, name: string): string {
-  const match = line.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*(?:\\\"([^\\\"]*)\\\"|'([^']*)'|([^\\s,]*))", "i"));
-  return (match?.[1] ?? match?.[2] ?? match?.[3] ?? '').trim();
+  const source = ' ' + line;
+  const token = ' ' + name.toLowerCase() + '=';
+  const index = source.toLowerCase().indexOf(token);
+  if (index < 0) return '';
+
+  let start = index + token.length;
+  const quote = source[start] === '"' || source[start] === "'" ? source[start++] : '';
+  let end = start;
+
+  if (quote) {
+    end = source.indexOf(quote, start);
+    if (end < 0) return '';
+  } else {
+    while (end < source.length && source[end] !== ' ' && source[end] !== ',') end++;
+  }
+  return source.slice(start, end).trim();
 }
 
 function normalize(value: string): string {
-  return value.normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
 function hash(value: string): string {
@@ -49,7 +63,7 @@ function hash(value: string): string {
   return (result >>> 0).toString(16);
 }
 
-function channelId(tvgId: string, name: string, category: string): string {
+function channelId(name: string, category: string): string {
   return hash([normalize(name), normalize(category)].join('|'));
 }
 
@@ -64,13 +78,27 @@ function parseTags(value: string): string[] {
 function getApiChannelId(url: string, tvgId: string): string | undefined {
   try {
     const parsed = new URL(url);
-    const id = parsed.searchParams.get('id') || parsed.searchParams.get('channelId') ||
-      parsed.searchParams.get('cid') ||
-      parsed.pathname.match(/\\/(?:channels|watch|embed|stream)\\/([a-z0-9-]+)\\/?$/i)?.[1];
-    return id || tvgId || undefined;
+    const queryId = parsed.searchParams.get('id') ||
+      parsed.searchParams.get('channelId') ||
+      parsed.searchParams.get('cid');
+    if (queryId) return queryId;
+
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    const last = segments[segments.length - 1] || '';
+    const previous = segments[segments.length - 2] || '';
+    if (['channels', 'watch', 'embed', 'stream'].includes(previous.toLowerCase())) return last || tvgId || undefined;
+    return tvgId || undefined;
   } catch {
     return tvgId || undefined;
   }
+}
+
+function inferType(url: string): string {
+  const path = url.split('?')[0].split('#')[0].toLowerCase();
+  if (path.endsWith('.m3u8')) return 'hls';
+  if (path.endsWith('.mpd')) return 'mpd';
+  if (path.endsWith('.mp4') || path.endsWith('.m4v')) return 'mp4';
+  return '';
 }
 
 /**
@@ -79,7 +107,8 @@ function getApiChannelId(url: string, tvgId: string): string | undefined {
  * channel card, preserving per-source headers and ClearKey metadata.
  */
 export function parseM3U(content: string): Channel[] {
-  const lines = content.replace(/^\\uFEFF/, '').split(/\\r?\\n/);
+  const sourceText = content.charCodeAt(0) === 0xfeff ? content.slice(1) : content;
+  const lines = sourceText.split('\n');
   const channels = new Map<string, Channel>();
   let current: {
     tvgId: string;
@@ -157,9 +186,7 @@ export function parseM3U(content: string): Channel[] {
     if (line.startsWith('#')) continue;
 
     const url = line;
-    const inferredType = /\\.m3u8(?:$|[?#])/i.test(url) ? 'hls'
-      : /\\.mpd(?:$|[?#])/i.test(url) ? 'mpd'
-      : /\\.(?:mp4|m4v)(?:$|[?#])/i.test(url) ? 'mp4' : current.manifestType;
+    const inferredType = inferType(url);
     const apiChannelId = getApiChannelId(url, current.tvgId);
     const source: ChannelSource = {
       id: sourceId(url, current.headers),
@@ -172,7 +199,7 @@ export function parseM3U(content: string): Channel[] {
       headers: { ...current.headers },
       apiChannelId,
     };
-    const identity = channelId(current.tvgId, current.name, current.category);
+    const identity = channelId(current.name, current.category);
     const existing = channels.get(identity);
 
     if (existing) {
