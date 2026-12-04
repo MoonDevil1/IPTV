@@ -1,22 +1,24 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import TextSizeControl from './components/TextSizeControl';
 import HomeView from './components/HomeView';
 import PlaylistView from './components/PlaylistView';
 import PlayerView from './components/PlayerView';
+import SettingsView from './components/SettingsView';
 import { Playlist, Channel, parseM3U } from './utils/m3uParser';
 
-type View = 'home' | 'playlist' | 'player';
+type View = 'home' | 'playlist' | 'player' | 'settings';
 
 export default function App() {
   const [view, setView] = useState<View>('home');
+  const [settingsReturnView, setSettingsReturnView] = useState<View>('home');
   const [playlists, setPlaylists] = useState<Playlist[]>(() => {
     try {
       const saved = localStorage.getItem('iptv_playlists');
       return saved ? JSON.parse(saved) : [
-        { id: '1', name: 'Default Jio TV', url: 'https://livetgtv.lovable.app/api/public/playlist.m3u', lastUpdated: Date.now() }
+        { id: '1', name: 'LiveTGTV', url: 'https://livetgtv.lovable.app/api/public/playlist.m3u', lastUpdated: 0 }
       ];
     } catch {
-      return [{ id: '1', name: 'Default Jio TV', url: 'https://livetgtv.lovable.app/api/public/playlist.m3u', lastUpdated: Date.now() }];
+      return [{ id: '1', name: 'LiveTGTV', url: 'https://livetgtv.lovable.app/api/public/playlist.m3u', lastUpdated: 0 }];
     }
   });
   const [currentPlaylist, setCurrentPlaylist] = useState<Playlist | null>(null);
@@ -58,7 +60,6 @@ export default function App() {
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [view, currentPlaylist?.url]);
 
-
   const openPlaylist = (id: string) => {
     const playlist = playlists.find(item => item.id === id);
     if (playlist) {
@@ -66,6 +67,21 @@ export default function App() {
       setView('playlist');
     }
   };
+
+  const refreshPlaylist = (id: string) => {
+    const playlist = playlists.find(item => item.id === id);
+    if (!playlist) return;
+    setCurrentPlaylist(playlist);
+    setRefreshKey(value => value + 1);
+    setView('playlist');
+  };
+
+  const openSettings = () => {
+    setSettingsReturnView(view === 'settings' ? 'home' : view);
+    setView('settings');
+  };
+
+  const backFromSettings = () => setView(settingsReturnView);
 
   const playChannel = (channel: Channel) => {
     setCurrentChannel(channel);
@@ -84,7 +100,13 @@ export default function App() {
   return (
     <div className="h-screen w-screen overflow-hidden bg-zinc-950">
       {view === 'home' && (
-        <HomeView playlists={playlists} setPlaylists={setPlaylists} onOpenPlaylist={openPlaylist} />
+        <HomeView
+          playlists={playlists}
+          setPlaylists={setPlaylists}
+          onOpenPlaylist={openPlaylist}
+          onRefreshPlaylist={refreshPlaylist}
+          onOpenSettings={openSettings}
+        />
       )}
       {view === 'playlist' && currentPlaylist && (
         <PlaylistView
@@ -101,6 +123,7 @@ export default function App() {
           }}
         />
       )}
+      {view === 'settings' && <SettingsView onBack={backFromSettings} />}
       <TextSizeControl size={fontSize} onChange={setFontSize} />
       {view === 'player' && currentChannel && (
         <PlayerView
