@@ -60,6 +60,15 @@ function isNumeric(value: string): boolean {
   return value.length > 0 && Array.from(value).every(character => character >= '0' && character <= '9');
 }
 
+function sourceKey(prefix: string, url: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < url.length; index++) {
+    hash ^= url.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return prefix + ':' + (hash >>> 0).toString(16);
+}
+
 function isHttpUrl(value: string): boolean {
   return value.startsWith('https://') || value.startsWith('http://');
 }
@@ -119,7 +128,7 @@ function mapV1Sources(details: ChannelDetails): ResolvedStream[] {
       : typeof item?.link === 'string' ? item.link : '';
     if (!isHttpUrl(url)) return [];
     return [{
-      id: 'v1:' + String(item.key || item.id || index + 1),
+      id: sourceKey('v1', url),
       url,
       type: inferType(url, item.type),
       headers: isHeaders(item.headers) ? item.headers : (isHeaders(details.headers) ? details.headers : {}),
@@ -137,7 +146,7 @@ function mapV2Sources(details: ChannelDetails): ResolvedStream[] {
     const url = item?.playable || item?.url || item?.link || '';
     if (typeof url !== 'string' || !isHttpUrl(url)) return [];
     return [{
-      id: 'v2:' + String(item.key || item.id || index + 1),
+      id: sourceKey('v2', url),
       url,
       type: inferType(url, item.type || 'hls'),
       headers: isHeaders(item.headers) ? item.headers : (isHeaders(details.headers) ? details.headers : {}),
