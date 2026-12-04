@@ -1,10 +1,9 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { ArrowLeft, List, Settings, Maximize, X, Search, Star, Play, Loader2, AlertCircle } from 'lucide-react';
+import { ArrowLeft, List, Settings, Maximize, X, Search, Star, Play, Pause, SkipBack, SkipForward, Server, Volume2, Loader2, AlertCircle, Check, RefreshCw } from 'lucide-react';
 import shaka from 'shaka-player/dist/shaka-player.ui.js';
-import 'shaka-player/dist/controls.css';
-import { Channel } from '../utils/m3uParser';
+import { Channel, ChannelSource } from '../utils/m3uParser';
 import { fetchEPG, EPGData } from '../utils/epg';
-import { resolveStream } from '../utils/liveTgProvider';
+import { resolveStream, ResolvedStream } from '../utils/liveTgProvider';
 import { buildShakaDrmConfig } from '../utils/streamDrm';
 
 function base64UrlToHex(value: string): string {
@@ -88,12 +87,24 @@ interface PlayerViewProps {
   channels: Channel[];
   onBack: () => void;
   onChannelChange: (channel: Channel) => void;
+  onOpenSettings: () => void;
 }
 
-export default function PlayerView({ channel, channels, onBack, onChannelChange }: PlayerViewProps) {
+export default function PlayerView({ channel, channels, onBack, onChannelChange, onOpenSettings }: PlayerViewProps) {
   const [epgData, setEpgData] = useState<EPGData | null>(null);
   const [isPlaylistOpen, setIsPlaylistOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [availableSources, setAvailableSources] = useState<ResolvedStream[]>([]);
+  const [activeSourceId, setActiveSourceId] = useState('');
+  const [activeServer, setActiveServer] = useState('');
+  const [embedUrl, setEmbedUrl] = useState('');
+  const [iframeUrl, setIframeUrl] = useState('');
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [activityTick, setActivityTick] = useState(0);
+  const [channelListScrollTop, setChannelListScrollTop] = useState(0);
+  const [drawerTab, setDrawerTab] = useState<'channels' | 'sources'>('channels');
+  const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({});
+  const [isPlaying, setIsPlaying] = useState(true);
   const [audioLabel, setAudioLabel] = useState('Auto');
   const [qualityLabel, setQualityLabel] = useState('Auto');
   const [subtitleLabel, setSubtitleLabel] = useState('Off');
@@ -103,16 +114,22 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   const [volumePercent, setVolumePercent] = useState(100);
   const headersRef = useRef<Record<string, string>>(channel.headers || {});
   const channelHeadersKey = JSON.stringify(channel.headers || {});
+  const channelSourcesKey = JSON.stringify(channel.sources || []);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
   const [favoriteOnly, setFavoriteOnly] = useState(false);
   const [favorites, setFavorites] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('iptv_favorites') || '[]'); } catch { return []; }
   });
+  const channelListRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerRef = useRef<shaka.Player | null>(null);
   const requestRef = useRef(0);
   const nativePlaybackRef = useRef(false);
+  const fallbackInProgressRef = useRef(false);
+  const sourceQueueRef = useRef<ResolvedStream[]>([]);
+  const activeSourceIndexRef = useRef(-1);
+  const loadStreamRef = useRef<((player: shaka.Player, preferredSourceId?: string) => Promise<void>) | null>(null);
 
   useEffect(() => {
     headersRef.current = channel.headers || {};
@@ -125,7 +142,27 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
     (!search || ch.name.toLowerCase().includes(search.toLowerCase()))
   ), [channels, category, favoriteOnly, favorites, search]);
 
+  const channelRowHeight = 61;
+  const channelListStart = Math.max(0, Math.floor(channelListScrollTop / channelRowHeight) - 8);
+  const channelListEnd = Math.min(visibleChannels.length, channelListStart + 28);
+  const windowedChannels = visibleChannels.slice(channelListStart, channelListEnd);
+
   useEffect(() => { localStorage.setItem('iptv_favorites', JSON.stringify(favorites)); }, [favorites]);
+
+  useEffect(() => {
+    setChannelListScrollTop(0);
+    if (channelListRef.current) channelListRef.current.scrollTop = 0;
+  }, [search, category, favoriteOnly]);
+
+  useEffect(() => {
+    if (!isPlaylistOpen || drawerTab !== 'channels' || !channelListRef.current) return;
+    const index = visibleChannels.findIndex(item => item.id === channel.id);
+    if (index >= 0) {
+      const top = Math.max(0, (index - 4) * channelRowHeight);
+      channelListRef.current.scrollTop = top;
+      setChannelListScrollTop(top);
+    }
+  }, [isPlaylistOpen, drawerTab, channel.id, visibleChannels]);
 
   useEffect(() => {
     if (!channel.tvgId) { setEpgData(null); return; }
@@ -138,6 +175,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
 
   useEffect(() => {
     let disposed = false;
+    let videoErrorHandler: (() => void) | null = null;
     const setup = async () => {
       if (!videoRef.current || !shaka.Player.isBrowserSupported()) {
         setPlaybackError('This device does not support the required video playback engine.');
@@ -152,6 +190,18 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       });
       player.addEventListener('error', async (event: any) => {
         const detail = event.detail;
+        if (fallbackInProgressRef.current) return;
+
+        const nextIndex = activeSourceIndexRef.current + 1;
+        const nextSource = sourceQueueRef.current[nextIndex];
+        if (nextSource && loadStreamRef.current) {
+          console.warn('Active stream failed; switching to the next source:', nextSource.server);
+          fallbackInProgressRef.current = true;
+          setPlaybackError(`Stream interrupted. Trying ${nextSource.server || 'the next source'}…`);
+          await loadStreamRef.current(player, nextSource.id);
+          return;
+        }
+
         console.error('Shaka playback error:', detail);
         const message = await describeShakaError(detail);
         setPlaybackError(detail?.code ? `Playback error ${detail.code}: ${message}` : message);
@@ -159,10 +209,23 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       });
       player.addEventListener('buffering', (event: any) => setIsLoading(Boolean(event.buffering)));
       const video = videoRef.current;
-      if (video.parentElement) {
-        const ui = new shaka.ui.Overlay(player, video.parentElement, video);
-        ui.configure({ addSeekBar: false, controlPanelElements: ['play_pause', 'mute', 'volume', 'fullscreen'] });
+      if (video) {
+        videoErrorHandler = () => {
+          if (fallbackInProgressRef.current) return;
+          const nextIndex = activeSourceIndexRef.current + 1;
+          const nextSource = sourceQueueRef.current[nextIndex];
+          if (nextSource && loadStreamRef.current) {
+            fallbackInProgressRef.current = true;
+            setPlaybackError(`Stream interrupted. Trying ${nextSource.server || 'the next source'}…`);
+            void loadStreamRef.current(player, nextSource.id);
+          } else if (nativePlaybackRef.current) {
+            setPlaybackError('This stream stopped or became unavailable.');
+            setIsLoading(false);
+          }
+        };
+        video.addEventListener('error', videoErrorHandler);
       }
+      // The app renders its own Vega-style player controls over the video.
     };
     setup().catch(error => {
       console.error('Player initialization failed:', error);
@@ -174,6 +237,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       requestRef.current++;
       const player = playerRef.current;
       playerRef.current = null;
+      if (videoErrorHandler && videoRef.current) videoRef.current.removeEventListener('error', videoErrorHandler);
       if (player) player.destroy();
     };
   }, []);
@@ -181,13 +245,20 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   useEffect(() => {
     const player = playerRef.current;
     if (player && channel.url) loadStream(player);
-  }, [channel.id, channel.url, channelHeadersKey]);
+  }, [channel.id, channel.url, channelHeadersKey, channelSourcesKey]);
 
-  const loadStream = async (player: shaka.Player) => {
+  const loadStream = async (player: shaka.Player, preferredSourceId?: string) => {
     const request = ++requestRef.current;
     setPlaybackError('');
     setIsLoading(true);
     setNeedsPlay(false);
+    setSourceErrors({});
+    setAvailableSources([]);
+    setActiveSourceId('');
+    setActiveServer('');
+    setEmbedUrl('');
+    setIframeUrl('');
+    fallbackInProgressRef.current = true;
     nativePlaybackRef.current = false;
 
     try {
@@ -195,97 +266,224 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       setQualityLabel('Auto');
       setSubtitleLabel('Off');
 
-      // Resolve a fresh signed CDN URL and DRM immediately before playback.
+      // Resolve fresh signed links just before playback; never persist expired URLs.
+      const sourceIds = Array.from(new Set([
+        channel.apiChannelId,
+        ...(channel.sources || []).map(source => source.apiChannelId),
+      ].filter((value): value is string => Boolean(value))));
       const resolved = await resolveStream(
         channel.url,
         channel.name,
         channel.tvgId,
-        channel.apiChannelId,
+        sourceIds,
+      ).catch(() => null);
+      if (request !== requestRef.current) return;
+      const providerEmbedUrl = resolved?.embedUrl || '';
+      setEmbedUrl(providerEmbedUrl);
+
+      const playlistSources: ResolvedStream[] = (channel.sources || []).map((source: ChannelSource, index) => ({
+        id: `playlist-${source.id}`,
+        url: source.url,
+        type: source.manifestType === 'mpd' ? 'mpd'
+          : source.manifestType === 'hls' ? 'hls'
+          : source.manifestType === 'mp4' ? 'mp4'
+          : /\.mpd(?:$|[?#])/i.test(source.url) ? 'mpd'
+          : /\.m3u8(?:$|[?#])/i.test(source.url) ? 'hls'
+          : /\.(?:mp4|m4v)(?:$|[?#])/i.test(source.url) ? 'mp4' : 'auto',
+        headers: source.headers || {},
+        server: source.server || `Playlist source ${index + 1}`,
+        quality: source.quality,
+        tags: source.tags,
+        licenseKey: source.licenseKey,
+      }));
+
+      const apiSources = resolved?.alternatives?.length
+        ? resolved.alternatives
+        : resolved ? [resolved] : [];
+      let candidates = [...apiSources, ...playlistSources];
+      if (!candidates.some(item => item.url === channel.url)) {
+        candidates.push({
+          id: 'playlist-primary',
+          url: channel.url,
+          type: channel.manifestType === 'mpd' ? 'mpd'
+            : channel.manifestType === 'hls' ? 'hls'
+            : /\.m3u8(?:$|[?#])/i.test(channel.url) ? 'hls'
+            : /\.mpd(?:$|[?#])/i.test(channel.url) ? 'mpd'
+            : /\.(?:mp4|m4v)(?:$|[?#])/i.test(channel.url) ? 'mp4' : 'auto',
+          headers: channel.headers || {},
+          server: 'Playlist primary',
+          licenseKey: channel.licenseKey,
+        });
+      }
+
+      // Keep every unique source and show it in the in-player server selector.
+      const sourceFingerprint = (item: ResolvedStream) => JSON.stringify([
+        item.url,
+        item.headers || {},
+        item.drm || null,
+        item.licenseKey || null,
+      ]);
+      candidates = candidates.filter((item, index, list) =>
+        Boolean(item.url) && list.findIndex(other => sourceFingerprint(other) === sourceFingerprint(item)) === index
       );
-      if (request !== requestRef.current) return;
-
-      const streamUrl = resolved?.url || channel.url;
-      const streamType = resolved?.type || channel.manifestType || (/\.(?:mp4|m4v)(?:$|[?#])/i.test(channel.url) ? 'mp4' : '');
-      const streamHeaders = { ...(channel.headers || {}), ...(resolved?.headers || {}) };
-      headersRef.current = streamHeaders;
-
-      const drmConfig = await buildShakaDrmConfig(resolved?.drm);
-      if (request !== requestRef.current) return;
-      // Playlist keys must not be discarded when the resolver also supplies DRM.
-      // Parse both hex KID:key pairs and JWK ClearKey JSON into Shaka's hex map.
-      if (channel.licenseKey) {
-        const playlistKeys = parsePlaylistClearKeys(channel.licenseKey);
-        if (Object.keys(playlistKeys).length) {
-          drmConfig.clearKeys = { ...playlistKeys, ...(drmConfig.clearKeys || {}) };
-        }
-      }
-
-      await player.unload().catch(() => {});
-      if (request !== requestRef.current) return;
-
-      const video = videoRef.current;
-      if (video) {
-        video.onerror = null;
-        video.pause();
-        video.removeAttribute('src');
-        video.load();
-      }
-
-      // Chromium on Windows handles progressive MP4 more reliably through
-      // its native media pipeline than through Shaka's manifest player.
-      // Keep Shaka for MP4 streams that require custom request headers or DRM.
-      if (
-        video &&
-        streamType.toLowerCase() === 'mp4' &&
-        Object.keys(streamHeaders).length === 0 &&
-        !resolved?.drm &&
-        !channel.licenseKey
-      ) {
-        nativePlaybackRef.current = true;
-        setQualityLabel('N/A');
-        video.onerror = () => {
-          if (nativePlaybackRef.current && request === requestRef.current) {
-            const mediaError = video.error;
-            setPlaybackError(
-              mediaError
-                ? `MP4 playback failed (media error ${mediaError.code}). The file may use an unsupported codec or require unavailable access headers.`
-                : 'The MP4 stream could not be played.'
-            );
-            setIsLoading(false);
+      setAvailableSources(candidates);
+      if (!candidates.length) {
+        if (providerEmbedUrl) {
+          await player.unload().catch(() => {});
+          const previousVideo = videoRef.current;
+          if (previousVideo) {
+            previousVideo.pause();
+            previousVideo.removeAttribute('src');
+            previousVideo.load();
           }
-        };
-        video.src = streamUrl;
-        video.load();
-        try {
-          await video.play();
-        } catch {
-          if (request === requestRef.current) setNeedsPlay(true);
+          fallbackInProgressRef.current = false;
+          setIframeUrl(providerEmbedUrl);
+          setActiveSourceId('embed');
+          setActiveServer('TG TV embedded player');
+          setPlaybackError('');
+          setIsLoading(false);
+          setIsPlaying(false);
+          return;
         }
-        if (request === requestRef.current) setIsLoading(false);
+        throw new Error('No playable source or official embed player was returned for this channel.');
+      }
+
+      if (preferredSourceId) {
+        const selected = candidates.find(item => item.id === preferredSourceId);
+        if (selected) candidates = [selected, ...candidates.filter(item => item.id !== preferredSourceId)];
+      }
+      sourceQueueRef.current = candidates;
+      activeSourceIndexRef.current = -1;
+
+      const failures: Record<string, string> = {};
+      let lastError: unknown = null;
+      const video = videoRef.current;
+
+      for (let index = 0; index < candidates.length; index++) {
+        const source = candidates[index];
+        if (request !== requestRef.current) return;
+        const label = source.server || `Server ${index + 1}`;
+        const headers = { ...(source.headers || {}) };
+        headersRef.current = headers;
+
+        try {
+          const drmConfig = await buildShakaDrmConfig(source.drm);
+          if (request !== requestRef.current) return;
+
+          const playlistKey = source.licenseKey || channel.licenseKey;
+          if (playlistKey) {
+            const keys = parsePlaylistClearKeys(playlistKey);
+            if (Object.keys(keys).length) {
+              drmConfig.clearKeys = { ...keys, ...(drmConfig.clearKeys || {}) };
+            }
+          }
+
+          await player.unload().catch(() => {});
+          if (request !== requestRef.current) return;
+
+          if (video) {
+            video.onerror = null;
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+          }
+
+          // Use Chromium's native path for plain MP4 streams; wait for metadata
+          // so failed or inaccessible files can fall through to the next server.
+          if (video && source.type === 'mp4' && Object.keys(headers).length === 0 && !source.drm && !playlistKey) {
+            nativePlaybackRef.current = true;
+            setQualityLabel('N/A');
+            await new Promise<void>((resolve, reject) => {
+              let settled = false;
+              const cleanup = () => {
+                window.clearTimeout(timer);
+                video.removeEventListener('loadedmetadata', onReady);
+                video.removeEventListener('error', onError);
+              };
+              const finish = (error?: Error) => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                error ? reject(error) : resolve();
+              };
+              const onReady = () => finish();
+              const onError = () => finish(new Error(video.error
+                ? `MP4 media error ${video.error.code}`
+                : 'The MP4 stream could not be loaded.'));
+              const timer = window.setTimeout(() => finish(new Error('MP4 source timed out while loading.')), 12000);
+              video.addEventListener('loadedmetadata', onReady, { once: true });
+              video.addEventListener('error', onError, { once: true });
+              video.src = source.url;
+              video.load();
+              video.play().catch(() => { /* The explicit Play button handles autoplay restrictions. */ });
+              if (video.readyState >= 1) finish();
+            });
+            if (request !== requestRef.current) return;
+            try { await video.play(); } catch { setNeedsPlay(true); }
+          } else {
+            player.configure({
+              drm: drmConfig,
+              abr: { enabled: true },
+              streaming: { bufferingGoal: 20, rebufferingGoal: 2, bufferBehind: 30 },
+            });
+            const mimeType = source.type === 'mpd' ? 'application/dash+xml'
+              : source.type === 'hls' ? 'application/x-mpegurl' : undefined;
+            nativePlaybackRef.current = false;
+            await player.load(source.url, undefined, mimeType);
+            if (request !== requestRef.current) return;
+            if (video) {
+              video.muted = false;
+              try { await video.play(); } catch { setNeedsPlay(true); }
+            }
+          }
+
+          if (request !== requestRef.current) return;
+          fallbackInProgressRef.current = false;
+          activeSourceIndexRef.current = index;
+          setActiveSourceId(source.id);
+          setActiveServer(label);
+          setPlaybackError('');
+          setIsLoading(false);
+          setIsPlaying(Boolean(video && !video.paused));
+          setSourceErrors(failures);
+          return;
+        } catch (error) {
+          if (request !== requestRef.current) return;
+          const description = error instanceof Error ? error.message : 'Source failed';
+          failures[source.id] = description;
+          lastError = error;
+          console.warn(`Source ${label} failed; trying next available source.`, error);
+          await player.unload().catch(() => {});
+        }
+      }
+
+      activeSourceIndexRef.current = sourceQueueRef.current.length - 1;
+      fallbackInProgressRef.current = false;
+      setSourceErrors(failures);
+      const lastMessage = await describeShakaError(lastError);
+      const tried = candidates.length;
+      const errorSummary = Object.entries(failures)
+        .map(([id, reason]) => {
+          const label = candidates.find(item => item.id === id)?.server || 'Source';
+          return `${label}: ${reason}`;
+        })
+        .join(' · ');
+      if (providerEmbedUrl) {
+        setIframeUrl(providerEmbedUrl);
+        setActiveSourceId('embed');
+        setActiveServer('TG TV embedded player');
+        setPlaybackError('');
+        setIsLoading(false);
+        setIsPlaying(false);
         return;
       }
-
-      player.configure({
-        drm: drmConfig,
-        abr: { enabled: true },
-        streaming: { bufferingGoal: 20, rebufferingGoal: 2, bufferBehind: 30 },
-      });
-
-      const mimeType = streamType === 'mpd' ? 'application/dash+xml'
-        : streamType === 'hls' ? 'application/x-mpegurl' : undefined;
-      nativePlaybackRef.current = false;
-      await player.load(streamUrl, undefined, mimeType);
-      if (request !== requestRef.current) return;
-
-      const playbackVideo = videoRef.current;
-      if (playbackVideo) {
-        playbackVideo.muted = false;
-        try { await playbackVideo.play(); }
-        catch { setNeedsPlay(true); }
-      }
+      setPlaybackError(tried > 1
+        ? `All ${tried} available sources failed. ${errorSummary || lastMessage}`
+        : lastMessage || 'The stream could not be played.');
       setIsLoading(false);
     } catch (error: any) {
       if (request !== requestRef.current) return;
+      fallbackInProgressRef.current = false;
       console.error('Error loading stream:', error);
       const message = await describeShakaError(error);
       const code = error?.code ? ` (Shaka code ${error.code})` : '';
@@ -293,6 +491,8 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       setIsLoading(false);
     }
   };
+
+  loadStreamRef.current = loadStream;
 
   const cycleAudio = () => {
     const player = playerRef.current;
@@ -373,73 +573,252 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
     }
   };
 
+  const showPlayerControls = () => {
+    setControlsVisible(true);
+    setActivityTick(value => value + 1);
+  };
+
+  useEffect(() => {
+    if (!controlsVisible || isPlaylistOpen || isSettingsOpen || isLoading || playbackError || needsPlay) return;
+    const timer = window.setTimeout(() => setControlsVisible(false), 3600);
+    return () => window.clearTimeout(timer);
+  }, [activityTick, controlsVisible, isPlaylistOpen, isSettingsOpen, isLoading, playbackError, needsPlay, channel.id]);
+
+  const togglePlayback = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) video.play().catch(() => setNeedsPlay(true));
+    else video.pause();
+  };
+
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
     else document.exitFullscreen().catch(() => {});
   };
   const formatTime = (timestamp: number) => new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+  const changeChannelBy = (direction: number) => {
+    if (!channels.length) return;
+    const currentIndex = channels.findIndex(item => item.id === channel.id);
+    const nextIndex = (currentIndex + direction + channels.length) % channels.length;
+    const nextChannel = channels[nextIndex];
+    if (nextChannel) onChannelChange(nextChannel);
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable || target?.matches('input, textarea, select, button, a, [role="button"]')) return;
+
+      if (event.key === 'Escape') {
+        setIsPlaylistOpen(false);
+        setIsSettingsOpen(false);
+        return;
+      }
+      if (event.code === 'Space') {
+        event.preventDefault();
+        const video = videoRef.current;
+        if (video) {
+          if (video.paused) video.play().catch(() => setNeedsPlay(true));
+          else video.pause();
+        }
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        const video = videoRef.current;
+        if (!video) return;
+        video.volume = Math.max(0, Math.min(1, video.volume + (event.key === 'ArrowUp' ? 0.05 : -0.05)));
+        setVolumePercent(Math.round(video.volume * 100));
+      } else if (event.key.toLowerCase() === 'm') {
+        const video = videoRef.current;
+        if (video) video.muted = !video.muted;
+      } else if (event.key.toLowerCase() === 'f') {
+        toggleFullscreen();
+      } else if (event.key === 'PageUp') {
+        event.preventDefault();
+        changeChannelBy(-1);
+      } else if (event.key === 'PageDown') {
+        event.preventDefault();
+        changeChannelBy(1);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [channels, channel.id, onChannelChange]);
+
   return (
-    <div className="h-full w-full flex flex-col bg-black relative">
-      <div className="absolute top-0 left-0 right-0 h-16 bg-zinc-950/80 backdrop-blur-md border-b border-white/5 z-30 flex items-center justify-between px-6">
-        <button onClick={onBack} className="btn-icon flex items-center gap-2 px-3 py-2 rounded-md text-zinc-400 hover:text-white"><ArrowLeft size={18} /><span className="text-sm font-medium">Back</span></button>
-        <div className="flex items-center gap-3 absolute left-1/2 -translate-x-1/2 min-w-0 max-w-[45%]">
-          {channel.logo && <img src={channel.logo} alt="" className="w-8 h-8 rounded bg-zinc-900 object-contain p-1 border border-zinc-800" onError={e => { e.currentTarget.style.display = 'none'; }} />}
-          <span className="text-sm font-semibold text-zinc-100 tracking-tight truncate hidden sm:block">{channel.name}</span>
+    <div
+      id="player-stage"
+      className={`vega-player h-full w-full relative overflow-hidden bg-black text-white ${controlsVisible || isPlaylistOpen || isSettingsOpen ? 'vega-controls-visible' : 'vega-controls-hidden'}`}
+      onMouseMove={showPlayerControls}
+      onTouchStart={showPlayerControls}
+    >
+      <div className="vega-player-top">
+        <button onClick={onBack} className="vega-icon-button" aria-label="Back to channels" title="Back"><ArrowLeft size={19} /></button>
+        <div className="vega-now-playing">
+          <div className="vega-channel-logo">
+            {channel.logo ? <img src={channel.logo} alt="" onError={event => { event.currentTarget.style.display = 'none'; }} /> : <span>{channel.name.slice(0, 1).toUpperCase()}</span>}
+          </div>
+          <div className="vega-channel-heading">
+            <div className="vega-channel-title">{channel.name}</div>
+            <div className="vega-channel-meta"><span className="vega-live-dot" /> LIVE <span className="vega-meta-separator">·</span> {channel.category || 'Live TV'}{activeServer ? <><span className="vega-meta-separator">·</span> {activeServer}</> : null}</div>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => setIsPlaylistOpen(!isPlaylistOpen)} className="btn-icon p-2 rounded-md text-zinc-400 hover:text-white" title="Channels, categories and favourites"><List size={18} /></button>
+        <div className="vega-top-actions">
+          <button onClick={() => { setDrawerTab('sources'); setIsPlaylistOpen(true); }} className="vega-pill-button" title="Choose a stream source"><Server size={15} /><span>Sources</span>{availableSources.length > 0 && <small>{availableSources.length}</small>}</button>
           <div className="relative">
-            <button onClick={() => setIsSettingsOpen(!isSettingsOpen)} className="btn-icon p-2 rounded-md text-zinc-400 hover:text-white" title="Settings"><Settings size={18} /></button>
-            {isSettingsOpen && <div className="absolute right-0 top-full mt-2 w-56 bg-zinc-900 border border-zinc-800 rounded-lg shadow-2xl py-1 z-50">
-              <div className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-zinc-800 mb-1">Playback</div>
-              <button onClick={cycleAudio} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 flex justify-between">Audio <span className="text-xs text-zinc-500">{audioLabel}</span></button>
-              <button onClick={cycleQuality} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 flex justify-between">Quality <span className="text-xs text-zinc-500">{qualityLabel}</span></button>
-              <button onClick={toggleSubtitles} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 flex justify-between">Subtitles <span className="text-xs text-zinc-500">{subtitleLabel}</span></button>
-              <div className="border-t border-zinc-800 my-1" />
-              <button onClick={toggleFullscreen} className="w-full text-left px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800 flex items-center gap-2"><Maximize size={14} /> Fullscreen</button>
+            <button onClick={() => setIsSettingsOpen(!isSettingsOpen)} className="vega-icon-button" aria-label="Player settings" title="Player settings"><Settings size={18} /></button>
+            {isSettingsOpen && <div className="vega-menu">
+              <div className="vega-menu-label">Playback</div>
+              <button onClick={cycleAudio}>Audio <span>{audioLabel}</span></button>
+              <button onClick={cycleQuality}>Quality <span>{qualityLabel}</span></button>
+              <button onClick={toggleSubtitles}>Subtitles <span>{subtitleLabel}</span></button>
+              <div className="vega-menu-divider" />
+              <button onClick={() => { setIsSettingsOpen(false); onOpenSettings(); }}>Network & DNS <span>Settings</span></button>
+              <button onClick={toggleFullscreen}><Maximize size={14} /> Fullscreen</button>
             </div>}
           </div>
-          <button onClick={toggleFullscreen} className="btn-icon p-2 rounded-md text-zinc-400 hover:text-white" title="Fullscreen"><Maximize size={18} /></button>
+          <button onClick={toggleFullscreen} className="vega-icon-button" aria-label="Fullscreen" title="Fullscreen"><Maximize size={18} /></button>
         </div>
       </div>
 
-      <div className="flex-1 video-area flex items-center justify-center relative min-h-0" onWheel={event => { event.preventDefault(); const video = videoRef.current; if (!video) return; const next = Math.max(0, Math.min(1, video.volume + (event.deltaY < 0 ? 0.05 : -0.05))); video.volume = next; setVolumePercent(Math.round(next * 100)); }}>
-        <video ref={videoRef} className="w-full h-full object-contain" playsInline autoPlay />
-        <div className="absolute bottom-5 right-5 z-10 rounded-md border border-zinc-700 bg-zinc-950/80 px-3 py-1.5 text-xs text-zinc-200 pointer-events-none">Mouse wheel: Volume {volumePercent}%</div>
-        {(isLoading || playbackError || needsPlay) && <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 p-6 text-center">
-          <div className="max-w-lg">
-            {isLoading ? <><Loader2 className="mx-auto mb-3 animate-spin text-zinc-300" size={30} /><p className="text-sm text-zinc-200">Connecting to {channel.name}…</p></> :
-              needsPlay ? <button onClick={() => { videoRef.current?.play().then(() => setNeedsPlay(false)).catch(() => setPlaybackError('Playback was blocked by the system.')); }} className="inline-flex items-center gap-2 rounded-md bg-white px-4 py-2 text-sm font-semibold text-black"><Play size={16} /> Play stream</button> :
-              <><AlertCircle className="mx-auto mb-3 text-red-400" size={30} /><p className="text-sm font-semibold text-white">Unable to play this channel</p><p className="mt-2 break-words text-xs text-zinc-400">{playbackError}</p><button onClick={() => playerRef.current && loadStream(playerRef.current)} className="mt-4 rounded-md border border-zinc-700 px-4 py-2 text-xs text-zinc-200 hover:bg-zinc-800">Retry</button></>}
+      <div className="vega-video-stage" onClick={event => {
+        if (event.target === event.currentTarget || event.target === videoRef.current) showPlayerControls();
+      }} onDoubleClick={toggleFullscreen} onWheel={event => {
+        event.preventDefault();
+        const video = videoRef.current;
+        if (!video) return;
+        const next = Math.max(0, Math.min(1, video.volume + (event.deltaY < 0 ? 0.05 : -0.05)));
+        video.volume = next;
+        setVolumePercent(Math.round(next * 100));
+      }}>
+        <video
+          ref={videoRef}
+          className="vega-video"
+          playsInline
+          autoPlay
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => setIsPlaying(false)}
+          onVolumeChange={event => setVolumePercent(Math.round(event.currentTarget.volume * 100))}
+        />
+        {iframeUrl && <iframe
+          key={iframeUrl}
+          src={iframeUrl}
+          title={`${channel.name} — TG TV player`}
+          className="vega-embed-frame"
+          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+        />}
+
+        {(isLoading || playbackError || needsPlay) && <div className="vega-playback-state">
+          <div className="vega-state-content">
+            {isLoading ? <><Loader2 className="vega-loading-icon" size={28} /><p>Connecting to {channel.name}</p><span>{availableSources.length > 1 ? `Checking ${availableSources.length} available sources` : 'Preparing live stream'}</span></> :
+              needsPlay ? <><button onClick={() => videoRef.current?.play().then(() => setNeedsPlay(false)).catch(() => setPlaybackError('Playback was blocked by the system.'))} className="vega-primary-button"><Play size={16} /> Play stream</button><span>Playback needs a click to start</span></> :
+              <><AlertCircle size={28} className="vega-error-icon" /><h2>Unable to play this channel</h2><p>{playbackError}</p><div className="vega-error-actions"><button onClick={() => playerRef.current && loadStream(playerRef.current)} className="vega-primary-button"><RefreshCw size={14} /> Retry all sources</button><button onClick={() => { setDrawerTab('sources'); setIsPlaylistOpen(true); }} className="vega-secondary-button"><Server size={14} /> Choose source</button></div></>}
           </div>
         </div>}
-        {epgData?.current && !playbackError && !isLoading && <div className="absolute bottom-6 left-6 right-6 z-10 pointer-events-none"><div className="bg-zinc-950/90 backdrop-blur-md border border-zinc-800 rounded-lg p-4 shadow-2xl pointer-events-auto max-w-2xl mx-auto">
-          <div className="flex items-center gap-4 mb-3"><span className="px-2 py-0.5 rounded bg-red-500/10 border border-red-500/20 text-red-400 text-[10px] font-semibold uppercase">Live</span><span className="text-xs font-mono text-zinc-500">{formatTime(epgData.current.start)} - {formatTime(epgData.current.stop)}</span></div>
-          <div className="h-1 progress-track rounded-full overflow-hidden mb-3"><div className="h-full progress-fill rounded-full" style={{ width: `${epgData.progress}%` }} /></div>
-          <div className="text-sm font-medium text-zinc-100">{epgData.current.title}</div>
-          {epgData.next && <div className="text-xs text-zinc-500 mt-1">Up next: {epgData.next.title} at {formatTime(epgData.next.start)}</div>}
-        </div></div>}
+
+        {epgData?.current && !iframeUrl && !playbackError && !isLoading && <div className="vega-programme">
+          <div className="vega-programme-top"><span className="vega-programme-live">LIVE</span><span>{formatTime(epgData.current.start)} – {formatTime(epgData.current.stop)}</span></div>
+          <div className="vega-programme-title">{epgData.current.title}</div>
+          <div className="vega-programme-track"><span style={{ width: `${epgData.progress}%` }} /></div>
+          {epgData.next && <div className="vega-programme-next">Up next <strong>{epgData.next.title}</strong> · {formatTime(epgData.next.start)}</div>}
+        </div>}
       </div>
 
-      <div className={`slide-panel ${isPlaylistOpen ? 'open' : 'closed'} absolute top-0 right-0 bottom-0 w-80 max-w-[90vw] bg-zinc-950/95 backdrop-blur-xl border-l border-zinc-800 z-40 flex flex-col shadow-2xl`}>
-        <div className="h-16 border-b border-zinc-800 flex items-center justify-between px-4 flex-shrink-0"><span className="text-xs font-semibold uppercase tracking-wider text-zinc-300">Browse channels</span><button onClick={() => setIsPlaylistOpen(false)} className="btn-icon p-1.5 rounded text-zinc-400 hover:text-white"><X size={18} /></button></div>
-        <div className="p-3 border-b border-zinc-800 space-y-3">
-          <div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search channels" className="w-full rounded-md border border-zinc-800 bg-zinc-900 py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-zinc-600" /></div>
-          <div className="flex gap-2"><button onClick={() => setFavoriteOnly(false)} className={`rounded px-3 py-1.5 text-xs ${!favoriteOnly ? 'bg-zinc-700 text-white' : 'bg-zinc-900 text-zinc-400'}`}>All channels</button><button onClick={() => setFavoriteOnly(true)} className={`inline-flex items-center gap-1 rounded px-3 py-1.5 text-xs ${favoriteOnly ? 'bg-zinc-700 text-white' : 'bg-zinc-900 text-zinc-400'}`}><Star size={12} /> Favourites</button></div>
-          <select value={category} onChange={e => setCategory(e.target.value)} className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200 outline-none"><option value="All">All categories</option>{categories.slice(1).map(item => <option key={item} value={item}>{item}</option>)}</select>
+      <div className="vega-player-dock">
+        <div className="vega-dock-channel">
+          <span className="vega-dock-category">{channel.category || 'Live television'}</span>
+          <strong>{channel.name}</strong>
+          <span className="vega-dock-source">{activeServer || (availableSources.length ? `${availableSources.length} sources available` : 'Live stream')}</span>
         </div>
-        <div className="flex-1 overflow-y-auto p-2">
-          {visibleChannels.map(ch => <div key={ch.id} className={`channel-row flex items-center gap-3 px-3 py-2.5 rounded ${channel.id === ch.id ? 'active' : 'border-l-2 border-transparent'}`}>
-            <button onClick={() => { onChannelChange(ch); setIsPlaylistOpen(false); }} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-              {ch.logo ? <img src={ch.logo} alt="" className="w-8 h-8 rounded bg-zinc-900 object-contain p-1 border border-zinc-800 flex-shrink-0" onError={e => { e.currentTarget.style.visibility = 'hidden'; }} /> : <div className="w-8 h-8 rounded bg-zinc-900 border border-zinc-800 flex-shrink-0" />}
-              <span className="min-w-0 flex-1"><span className={`block truncate text-sm font-medium ${channel.id === ch.id ? 'text-white' : 'text-zinc-300'}`}>{ch.name}</span><span className="block truncate text-xs text-zinc-500">{ch.category}</span></span>
-            </button>
-            <button onClick={() => setFavorites(current => current.includes(ch.id) ? current.filter(id => id !== ch.id) : [...current, ch.id])} className={favorites.includes(ch.id) ? 'text-yellow-400' : 'text-zinc-600 hover:text-yellow-400'} title="Toggle favourite"><Star size={15} fill={favorites.includes(ch.id) ? 'currentColor' : 'none'} /></button>
-          </div>)}
-          {!visibleChannels.length && <p className="px-3 py-8 text-center text-xs text-zinc-500">No channels found.</p>}
+        <div className="vega-dock-center">
+          <button onClick={() => changeChannelBy(-1)} className="vega-icon-button" title="Previous channel"><SkipBack size={18} /></button>
+          {iframeUrl
+            ? <span className="vega-embed-status">TG TV player</span>
+            : <button onClick={togglePlayback} className="vega-play-button" title={isPlaying ? 'Pause' : 'Play'}>{isPlaying ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}</button>}
+          <button onClick={() => changeChannelBy(1)} className="vega-icon-button" title="Next channel"><SkipForward size={18} /></button>
+        </div>
+        <div className="vega-dock-actions">
+          {!iframeUrl && <label className="vega-volume-control" title="Volume">
+            <Volume2 size={16} />
+            <input type="range" min="0" max="100" step="1" value={volumePercent} onChange={event => {
+              const value = Number(event.target.value);
+              if (videoRef.current) videoRef.current.volume = value / 100;
+              setVolumePercent(value);
+            }} aria-label="Volume" />
+            <span>{volumePercent}%</span>
+          </label>}
+          <button onClick={() => { setDrawerTab('channels'); setIsPlaylistOpen(true); }} className="vega-pill-button" title="Browse channels"><List size={15} /><span>Channels</span></button>
+          <button onClick={() => { setDrawerTab('sources'); setIsPlaylistOpen(true); }} className="vega-pill-button" title="Select playback source"><Server size={15} /><span>Servers</span></button>
         </div>
       </div>
+
+      <div className={`vega-side-panel ${isPlaylistOpen ? 'visible' : ''}`} aria-hidden={!isPlaylistOpen}>
+        <div className="vega-panel-header">
+          <div><span className="vega-panel-eyebrow">Live library</span><h2>{drawerTab === 'channels' ? 'Channels' : 'Playback sources'}</h2></div>
+          <button onClick={() => setIsPlaylistOpen(false)} className="vega-icon-button" aria-label="Close panel"><X size={18} /></button>
+        </div>
+        <div className="vega-panel-tabs">
+          <button onClick={() => setDrawerTab('channels')} className={drawerTab === 'channels' ? 'active' : ''}>Channels <span>{channels.length}</span></button>
+          <button onClick={() => setDrawerTab('sources')} className={drawerTab === 'sources' ? 'active' : ''}>Servers <span>{availableSources.length}</span></button>
+        </div>
+
+        {drawerTab === 'channels' ? <>
+          <div className="vega-panel-filters">
+            <div className="vega-search"><Search size={14} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search channels" /></div>
+            <select value={category} onChange={event => setCategory(event.target.value)} aria-label="Channel category">
+              {categories.map(item => <option key={item} value={item}>{item === 'All' ? 'All categories' : item}</option>)}
+            </select>
+            <button onClick={() => setFavoriteOnly(!favoriteOnly)} className={`vega-favorites-filter ${favoriteOnly ? 'active' : ''}`}><Star size={13} fill={favoriteOnly ? 'currentColor' : 'none'} /> Favourites</button>
+          </div>
+          <div
+            ref={channelListRef}
+            className="vega-panel-list"
+            onScroll={event => {
+              const next = Math.floor(event.currentTarget.scrollTop / channelRowHeight) * channelRowHeight;
+              setChannelListScrollTop(previous => previous === next ? previous : next);
+            }}
+          >
+            {channelListStart > 0 && <div aria-hidden="true" style={{ height: channelListStart * channelRowHeight }} />}
+            {windowedChannels.map((item, index) => {
+              const channelIndex = channelListStart + index;
+              return <div key={item.id} className={`vega-channel-row ${item.id === channel.id ? 'selected' : ''}`}>
+                <button onClick={() => { onChannelChange(item); setIsPlaylistOpen(false); }} className="vega-channel-select">
+                  <span className="vega-channel-index">{String(channelIndex + 1).padStart(2, '0')}</span>
+                  <span className="vega-row-logo">{item.logo ? <img src={item.logo} alt="" loading="lazy" onError={event => { event.currentTarget.style.display = 'none'; }} /> : item.name.slice(0, 1).toUpperCase()}</span>
+                  <span className="vega-row-copy"><strong>{item.name}</strong><small>{item.category || 'Uncategorized'}{item.sources?.length > 1 ? ` · ${item.sources.length} sources` : ''}</small></span>
+                </button>
+                <button onClick={() => setFavorites(current => current.includes(item.id) ? current.filter(id => id !== item.id) : [...current, item.id])} className={`vega-row-favorite ${favorites.includes(item.id) ? 'active' : ''}`} title="Toggle favourite"><Star size={14} fill={favorites.includes(item.id) ? 'currentColor' : 'none'} /></button>
+              </div>;
+            })}
+            {channelListEnd < visibleChannels.length && <div aria-hidden="true" style={{ height: (visibleChannels.length - channelListEnd) * channelRowHeight }} />}
+            {!visibleChannels.length && <div className="vega-empty-state">No channels found.</div>}
+          </div>
+        </> : <>
+          <div className="vega-panel-note">Signed LiveTGTV links are refreshed when you retry or switch a server. Playlist alternatives remain available as fallbacks.</div>
+          <div className="vega-panel-list vega-source-list">
+            {availableSources.map((source, index) => {
+              const selected = activeSourceId === source.id;
+              const failed = Boolean(sourceErrors[source.id]);
+              return <button key={source.id} onClick={() => { setIsPlaylistOpen(false); loadStream(playerRef.current!, source.id); }} className={`vega-source-row ${selected ? 'selected' : ''}`}>
+                <span className="vega-source-icon"><Server size={16} /></span>
+                <span className="vega-row-copy"><strong>{source.server || `Source ${index + 1}`}</strong><small>{[source.quality, ...(source.tags || [])].filter(Boolean).join(' · ') || source.type.toUpperCase()}</small><em>{selected ? 'Currently playing' : failed ? 'Failed on last attempt' : 'Not tested yet'}</em></span>
+                {selected ? <Check size={16} /> : failed ? <AlertCircle size={15} className="vega-source-error" /> : <Server size={14} className="vega-source-arrow" />}
+              </button>;
+            })}
+            {embedUrl && <button onClick={() => { setIframeUrl(embedUrl); setActiveSourceId('embed'); setActiveServer('TG TV embedded player'); setPlaybackError(''); setIsPlaylistOpen(false); }} className={`vega-source-row ${activeSourceId === 'embed' ? 'selected' : ''}`}>
+              <span className="vega-source-icon"><Server size={16} /></span>
+              <span className="vega-row-copy"><strong>Official TG TV player</strong><small>Website embed fallback</small><em>{activeSourceId === 'embed' ? 'Currently selected' : 'Use the embedded player'}</em></span>
+              {activeSourceId === 'embed' ? <Check size={16} /> : <Server size={14} />}
+            </button>}
+            {!availableSources.length && !embedUrl && <div className="vega-empty-state">Source list is loading. Retry the channel to refresh its available servers.</div>}
+          </div>
+        </>}
+      </div>
+      {isPlaylistOpen && <button aria-label="Close channel panel" className="vega-panel-backdrop" onClick={() => setIsPlaylistOpen(false)} />}
     </div>
   );
 }
