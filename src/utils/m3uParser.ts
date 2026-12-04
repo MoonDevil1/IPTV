@@ -50,7 +50,7 @@ function hash(value: string): string {
 }
 
 function channelId(tvgId: string, name: string, category: string): string {
-  return hash([normalize(tvgId), normalize(name), normalize(category)].join('|'));
+  return hash([normalize(name), normalize(category)].join('|'));
 }
 
 function sourceId(url: string, headers: Record<string, string>): string {
@@ -178,6 +178,7 @@ export function parseM3U(content: string): Channel[] {
     if (existing) {
       if (!existing.sources.some(item => item.id === source.id)) existing.sources.push(source);
       if (!existing.logo && current.logo) existing.logo = current.logo;
+      if (!existing.tvgId && current.tvgId) existing.tvgId = current.tvgId;
       if (!existing.apiChannelId && source.apiChannelId) existing.apiChannelId = source.apiChannelId;
     } else {
       channels.set(identity, {
