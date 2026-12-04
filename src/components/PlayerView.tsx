@@ -379,6 +379,56 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   };
   const formatTime = (timestamp: number) => new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+  const changeChannelBy = (direction: number) => {
+    if (!channels.length) return;
+    const currentIndex = channels.findIndex(item => item.id === channel.id);
+    const nextIndex = (currentIndex + direction + channels.length) % channels.length;
+    const nextChannel = channels[nextIndex];
+    if (nextChannel) onChannelChange(nextChannel);
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable || target?.matches('input, textarea, select, button, a, [role="button"]')) return;
+
+      if (event.key === 'Escape') {
+        setIsPlaylistOpen(false);
+        setIsSettingsOpen(false);
+        return;
+      }
+      if (event.code === 'Space') {
+        event.preventDefault();
+        const video = videoRef.current;
+        if (video) {
+          if (video.paused) video.play().catch(() => setNeedsPlay(true));
+          else video.pause();
+        }
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        const video = videoRef.current;
+        if (!video) return;
+        video.volume = Math.max(0, Math.min(1, video.volume + (event.key === 'ArrowUp' ? 0.05 : -0.05)));
+        setVolumePercent(Math.round(video.volume * 100));
+      } else if (event.key.toLowerCase() === 'm') {
+        const video = videoRef.current;
+        if (video) video.muted = !video.muted;
+      } else if (event.key.toLowerCase() === 'f') {
+        toggleFullscreen();
+      } else if (event.key === 'PageUp') {
+        event.preventDefault();
+        changeChannelBy(-1);
+      } else if (event.key === 'PageDown') {
+        event.preventDefault();
+        changeChannelBy(1);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [channels, channel.id, onChannelChange]);
+
   return (
     <div className="h-full w-full flex flex-col bg-black relative">
       <div className="absolute top-0 left-0 right-0 h-16 bg-zinc-950/80 backdrop-blur-md border-b border-white/5 z-30 flex items-center justify-between px-6">
@@ -405,7 +455,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       </div>
 
       <div className="flex-1 video-area flex items-center justify-center relative min-h-0" onWheel={event => { event.preventDefault(); const video = videoRef.current; if (!video) return; const next = Math.max(0, Math.min(1, video.volume + (event.deltaY < 0 ? 0.05 : -0.05))); video.volume = next; setVolumePercent(Math.round(next * 100)); }}>
-        <video ref={videoRef} className="w-full h-full object-contain" playsInline autoPlay />
+        <video ref={videoRef} className="w-full h-full object-contain" playsInline autoPlay onVolumeChange={event => setVolumePercent(Math.round(event.currentTarget.volume * 100))} />
         <div className="absolute bottom-5 right-5 z-10 rounded-md border border-zinc-700 bg-zinc-950/80 px-3 py-1.5 text-xs text-zinc-200 pointer-events-none">Mouse wheel: Volume {volumePercent}%</div>
         {(isLoading || playbackError || needsPlay) && <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 p-6 text-center">
           <div className="max-w-lg">
