@@ -166,10 +166,11 @@ export default function SettingsView({ onBack }: SettingsViewProps) {
           </div>
           <div className="mt-5 flex flex-col gap-2 sm:flex-row">
             <input value={host} onChange={event => { setHost(event.target.value); setTestResult(null); }} onKeyDown={event => { if (event.key === 'Enter') testDns(); }} placeholder="example.com" className="field-control min-w-0 flex-1 font-mono text-xs" />
-            <button onClick={testDns} disabled={!desktopBridge || testing || !host.trim()} className="inline-flex items-center justify-center gap-2 rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2.5 text-xs font-semibold text-zinc-100 transition-colors hover:bg-zinc-700 disabled:opacity-40">
+            <button onClick={testDns} disabled={!desktopBridge || testing || !host.trim() || dirty} className="inline-flex items-center justify-center gap-2 rounded-md border border-zinc-700 bg-zinc-800 px-4 py-2.5 text-xs font-semibold text-zinc-100 transition-colors hover:bg-zinc-700 disabled:opacity-40">
               {testing ? <Loader2 size={14} className="animate-spin" /> : <Globe2 size={14} />} Test lookup
             </button>
           </div>
+          {dirty && <p className="mt-2 text-[10px] text-zinc-500">Apply your pending DNS changes before testing the new resolver.</p>}
           {testResult && <div className={`mt-4 rounded-md border px-4 py-3 ${testResult.ok ? 'border-emerald-900/70 bg-emerald-950/20' : 'border-red-900/70 bg-red-950/20'}`}>
             <p className={`text-xs font-semibold ${testResult.ok ? 'text-emerald-300' : 'text-red-300'}`}>{testResult.ok ? `Resolved ${testResult.host}` : `Lookup failed for ${testResult.host}`}</p>
             {testResult.ok ? <p className="mt-2 break-all font-mono text-xs leading-5 text-zinc-300">{testResult.addresses?.join(' · ') || 'Host resolved, but no address details were returned.'}</p> : <p className="mt-2 text-xs text-zinc-400">{testResult.error}</p>}
