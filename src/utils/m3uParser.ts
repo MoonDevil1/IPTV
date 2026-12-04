@@ -163,7 +163,9 @@ export function parseM3U(content: string): Channel[] {
     }
     if (line.startsWith('#EXTHTTP:')) {
       try {
-        const values = JSON.parse(line.slice('#EXTHTTP:'.length));
+        const headerPayload = line.slice('#EXTHTTP:'.length)
+          .replace(/\\(?!["\\/bfnrtu])/g, '');
+        const values = JSON.parse(headerPayload);
         for (const [key, value] of Object.entries(values)) {
           if (typeof value === 'string') current.headers[key.toLowerCase() === 'cookie' ? 'Cookie' : key] = value;
         }
