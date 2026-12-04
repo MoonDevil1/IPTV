@@ -121,6 +121,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
   const requestRef = useRef(0);
   const nativePlaybackRef = useRef(false);
   const fallbackInProgressRef = useRef(false);
+  const sourceQueueRef = useRef<ResolvedStream[]>([]);
+  const activeSourceIndexRef = useRef(-1);
+  const loadStreamRef = useRef<((player: shaka.Player, preferredSourceId?: string) => Promise<void>) | null>(null);
 
   useEffect(() => {
     headersRef.current = channel.headers || {};
@@ -161,7 +164,17 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       player.addEventListener('error', async (event: any) => {
         const detail = event.detail;
         if (fallbackInProgressRef.current) return;
-        if (fallbackInProgressRef.current) return;
+
+        const nextIndex = activeSourceIndexRef.current + 1;
+        const nextSource = sourceQueueRef.current[nextIndex];
+        if (nextSource && loadStreamRef.current) {
+          console.warn('Active stream failed; switching to the next source:', nextSource.server);
+          fallbackInProgressRef.current = true;
+          setPlaybackError(`Stream interrupted. Trying ${nextSource.server || 'the next source'}…`);
+          await loadStreamRef.current(player, nextSource.id);
+          return;
+        }
+
         console.error('Shaka playback error:', detail);
         const message = await describeShakaError(detail);
         setPlaybackError(detail?.code ? `Playback error ${detail.code}: ${message}` : message);
@@ -264,6 +277,8 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         const selected = candidates.find(item => item.id === preferredSourceId);
         if (selected) candidates = [selected, ...candidates.filter(item => item.id !== preferredSourceId)];
       }
+      sourceQueueRef.current = candidates;
+      activeSourceIndexRef.current = -1;
 
       const failures: Record<string, string> = {};
       let lastError: unknown = null;
@@ -349,6 +364,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
 
           if (request !== requestRef.current) return;
           fallbackInProgressRef.current = false;
+          activeSourceIndexRef.current = index;
           setActiveSourceId(source.id);
           setActiveServer(label);
           setPlaybackError('');
@@ -366,6 +382,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         }
       }
 
+      activeSourceIndexRef.current = sourceQueueRef.current.length - 1;
       fallbackInProgressRef.current = false;
       setSourceErrors(failures);
       const lastMessage = await describeShakaError(lastError);
@@ -390,6 +407,8 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       setIsLoading(false);
     }
   };
+
+  loadStreamRef.current = loadStream;
 
   const cycleAudio = () => {
     const player = playerRef.current;
