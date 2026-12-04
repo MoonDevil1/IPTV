@@ -64,7 +64,7 @@ function isNumeric(value: string): boolean {
 }
 
 function normalizeProviderString(value: string): string {
-  return value.replace(/\\\\_/g, '_');
+  return value.replace(/\\_/g, '_');
 }
 
 function normalizeHeaders(value: unknown): Record<string, string> {
@@ -168,8 +168,8 @@ function mapV2Sources(details: ChannelDetails, channelId: string): ResolvedStrea
       id: 'v2:' + channelId + ':' + String(item.key || item.id || index + 1),
       url,
       type: inferType(url, item.type || 'hls'),
-      headers: isHeaders(item.headers) ? item.headers : (isHeaders(details.headers) ? details.headers : {}),
-      drm: item.drm || details.drm || undefined,
+      headers: normalizeHeaders(isHeaders(item.headers) ? item.headers : details.headers),
+      drm: normalizeDrm(item.drm || details.drm),
       server: item.label || item.server || item.name || 'Server ' + (index + 1),
       quality: item.quality,
       tags: parseTags(item.tags),
