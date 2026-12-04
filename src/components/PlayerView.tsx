@@ -288,7 +288,8 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
           : source.manifestType === 'hls' ? 'hls'
           : source.manifestType === 'mp4' ? 'mp4'
           : /\\.mpd(?:$|[?#])/i.test(source.url) ? 'mpd'
-          : /\\.m3u8(?:$|[?#])/i.test(source.url) ? 'hls' : 'mp4',
+          : /\\.m3u8(?:$|[?#])/i.test(source.url) ? 'hls'
+          : /\\.(?:mp4|m4v)(?:$|[?#])/i.test(source.url) ? 'mp4' : 'auto',
         headers: source.headers || {},
         server: source.server || `Playlist source ${index + 1}`,
         quality: source.quality,
