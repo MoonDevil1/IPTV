@@ -60,15 +60,6 @@ function isNumeric(value: string): boolean {
   return value.length > 0 && Array.from(value).every(character => character >= '0' && character <= '9');
 }
 
-function sourceKey(prefix: string, url: string): string {
-  let hash = 2166136261;
-  for (let index = 0; index < url.length; index++) {
-    hash ^= url.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return prefix + ':' + (hash >>> 0).toString(16);
-}
-
 function isHttpUrl(value: string): boolean {
   return value.startsWith('https://') || value.startsWith('http://');
 }
@@ -119,7 +110,7 @@ function isChannelMatch(details: ChannelDetails, expectedName: string): boolean 
   return actual === expected || actual.includes(expected) || expected.includes(actual);
 }
 
-function mapV1Sources(details: ChannelDetails): ResolvedStream[] {
+function mapV1Sources(details: ChannelDetails, channelId: string): ResolvedStream[] {
   const sources = Array.isArray(details.sources) ? details.sources : [];
   return sources.flatMap((value, index) => {
     const item = typeof value === 'string' ? { url: value } : value as ApiSource;
@@ -128,7 +119,7 @@ function mapV1Sources(details: ChannelDetails): ResolvedStream[] {
       : typeof item?.link === 'string' ? item.link : '';
     if (!isHttpUrl(url)) return [];
     return [{
-      id: sourceKey('v1', url),
+      id: 'v1:' + channelId + ':' + String(item.key || item.id || index + 1),
       url,
       type: inferType(url, item.type),
       headers: isHeaders(item.headers) ? item.headers : (isHeaders(details.headers) ? details.headers : {}),
@@ -140,13 +131,13 @@ function mapV1Sources(details: ChannelDetails): ResolvedStream[] {
   });
 }
 
-function mapV2Sources(details: ChannelDetails): ResolvedStream[] {
+function mapV2Sources(details: ChannelDetails, channelId: string): ResolvedStream[] {
   const servers = Array.isArray(details.servers) ? details.servers : [];
   return servers.flatMap((item, index) => {
     const url = item?.playable || item?.url || item?.link || '';
     if (typeof url !== 'string' || !isHttpUrl(url)) return [];
     return [{
-      id: sourceKey('v2', url),
+      id: 'v2:' + channelId + ':' + String(item.key || item.id || index + 1),
       url,
       type: inferType(url, item.type || 'hls'),
       headers: isHeaders(item.headers) ? item.headers : (isHeaders(details.headers) ? details.headers : {}),
@@ -212,8 +203,8 @@ export async function resolveStream(
       const sources: ResolvedStream[] = [];
       // V1 and V2 numeric IDs may overlap. Verify channel names before accepting
       // each response so an ID collision cannot silently play a different channel.
-      if (v1 && isChannelMatch(v1, channelName)) sources.push(...mapV1Sources(v1));
-      if (v2 && isChannelMatch(v2, channelName)) sources.push(...mapV2Sources(v2));
+      if (v1 && isChannelMatch(v1, channelName)) sources.push(...mapV1Sources(v1, id));
+      if (v2 && isChannelMatch(v2, channelName)) sources.push(...mapV2Sources(v2, id));
       return sources;
     }));
 
