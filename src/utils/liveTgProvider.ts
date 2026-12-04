@@ -21,6 +21,7 @@ export interface ResolvedStream {
   quality?: string;
   tags?: string[];
   licenseKey?: string | null;
+  embedUrl?: string;
   alternatives?: ResolvedStream[];
 }
 
@@ -43,6 +44,8 @@ interface ApiSource {
 interface ChannelDetails {
   id?: string | number;
   name?: string;
+  embed?: string;
+  watch?: string;
   sources?: unknown;
   servers?: ApiSource[];
   drm?: StreamDrm | null;
@@ -58,6 +61,28 @@ function normalizeName(value: string): string {
 
 function isNumeric(value: string): boolean {
   return value.length > 0 && Array.from(value).every(character => character >= '0' && character <= '9');
+}
+
+function normalizeProviderString(value: string): string {
+  return value.replace(/\\\\_/g, '_');
+}
+
+function normalizeHeaders(value: unknown): Record<string, string> {
+  if (!isHeaders(value)) return {};
+  return Object.fromEntries(Object.entries(value).map(([key, header]) => [
+    key,
+    normalizeProviderString(header),
+  ]));
+}
+
+function normalizeDrm(value?: StreamDrm | null): StreamDrm | undefined {
+  if (!value) return undefined;
+  return {
+    ...value,
+    licenseServer: value.licenseServer ? normalizeProviderString(value.licenseServer) : undefined,
+    certificateUrl: value.certificateUrl ? normalizeProviderString(value.certificateUrl) : undefined,
+    headers: normalizeHeaders(value.headers),
+  };
 }
 
 function isHttpUrl(value: string): boolean {
@@ -114,16 +139,18 @@ function mapV1Sources(details: ChannelDetails, channelId: string): ResolvedStrea
   const sources = Array.isArray(details.sources) ? details.sources : [];
   return sources.flatMap((value, index) => {
     const item = typeof value === 'string' ? { url: value } : value as ApiSource;
-    const url = typeof item?.url === 'string' ? item.url
+    const rawUrl = typeof item?.url === 'string' ? item.url
       : typeof item?.playable === 'string' ? item.playable
       : typeof item?.link === 'string' ? item.link : '';
+    const url = normalizeProviderString(rawUrl);
     if (!isHttpUrl(url)) return [];
     return [{
       id: 'v1:' + channelId + ':' + String(item.key || item.id || index + 1),
       url,
       type: inferType(url, item.type),
-      headers: isHeaders(item.headers) ? item.headers : (isHeaders(details.headers) ? details.headers : {}),
-      drm: item.drm || details.drm || undefined,
+      headers: normalizeHeaders(isHeaders(item.headers) ? item.headers : details.headers),
+      drm: normalizeDrm(item.drm || details.drm),
+      embedUrl: details.embed ? normalizeProviderString(details.embed) : undefined,
       server: item.server || item.label || item.name || 'Server ' + (index + 1),
       quality: item.quality,
       tags: parseTags(item.tags),
@@ -134,8 +161,9 @@ function mapV1Sources(details: ChannelDetails, channelId: string): ResolvedStrea
 function mapV2Sources(details: ChannelDetails, channelId: string): ResolvedStream[] {
   const servers = Array.isArray(details.servers) ? details.servers : [];
   return servers.flatMap((item, index) => {
-    const url = item?.playable || item?.url || item?.link || '';
-    if (typeof url !== 'string' || !isHttpUrl(url)) return [];
+    const rawUrl = item?.playable || item?.url || item?.link || '';
+    const url = typeof rawUrl === 'string' ? normalizeProviderString(rawUrl) : '';
+    if (!isHttpUrl(url)) return [];
     return [{
       id: 'v2:' + channelId + ':' + String(item.key || item.id || index + 1),
       url,
@@ -201,19 +229,36 @@ export async function resolveStream(
         fetchJson(CHANNEL_V2_API_URL + '/' + encodeURIComponent(id)),
       ]);
       const sources: ResolvedStream[] = [];
+      let embedUrl = '';
       // V1 and V2 numeric IDs may overlap. Verify channel names before accepting
       // each response so an ID collision cannot silently play a different channel.
-      if (v1 && isChannelMatch(v1, channelName)) sources.push(...mapV1Sources(v1, id));
-      if (v2 && isChannelMatch(v2, channelName)) sources.push(...mapV2Sources(v2, id));
-      return sources;
+      if (v1 && isChannelMatch(v1, channelName)) {
+        if (v1.embed) embedUrl = normalizeProviderString(v1.embed);
+        sources.push(...mapV1Sources(v1, id));
+      }
+      if (v2 && isChannelMatch(v2, channelName)) {
+        if (v2.embed) embedUrl = normalizeProviderString(v2.embed);
+        sources.push(...mapV2Sources(v2, id));
+      }
+      return { sources, embedUrl };
     }));
 
-    const candidates = results.flat();
+    const candidates = results.flatMap(result => result.sources);
+    const embedUrl = results.find(result => Boolean(result.embedUrl))?.embedUrl || '';
     const unique = candidates.filter((source, index, all) =>
       all.findIndex(item => item.url === source.url) === index
     );
-    if (!unique.length) return null;
-    return { ...unique[0], alternatives: unique };
+    if (!unique.length) {
+      return embedUrl ? {
+        id: 'embed:' + ids[0],
+        url: '',
+        type: 'hls',
+        headers: {},
+        server: 'TG TV embedded player',
+        embedUrl,
+      } : null;
+    }
+    return { ...unique[0], embedUrl: embedUrl || unique[0].embedUrl, alternatives: unique };
   } catch (error) {
     console.error('Failed to resolve stream for ' + channelName + ':', error);
     return null;
