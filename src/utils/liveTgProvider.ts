@@ -210,18 +210,23 @@ export async function resolveStream(
           cache: 'no-store',
           headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
         });
-        if (!response.ok) return '';
-        const catalogue = await response.json() as { channels?: Array<{ id?: string | number; name?: string }> };
+        if (!response.ok) return null;
+        const catalogue = await response.json() as {
+          channels?: Array<{ id?: string | number; name?: string; embed?: string; watch?: string }>;
+        };
         const exact = catalogue.channels?.find(item => normalizeName(item.name || '') === normalizedName);
-        const partial = exact || catalogue.channels?.find(item => normalizeName(item.name || '').includes(normalizedName));
-        return partial?.id === undefined ? '' : String(partial.id);
-      } catch { return ''; }
+        const match = exact || catalogue.channels?.find(item => normalizeName(item.name || '').includes(normalizedName));
+        return match?.id === undefined ? null : {
+          id: String(match.id),
+          embedUrl: match.embed ? normalizeProviderString(match.embed) : '',
+        };
+      } catch { return null; }
     };
-    const [v1Id, v2Id] = await Promise.all([
+    const [v1Match, v2Match] = await Promise.all([
       searchCatalogue(CHANNEL_API_URL),
       searchCatalogue(CHANNEL_V2_API_URL),
     ]);
-    ids = Array.from(new Set([v1Id, v2Id, ...ids].filter(Boolean)));
+    ids = Array.from(new Set([v1Match?.id, v2Match?.id, ...ids].filter((value): value is string => Boolean(value))));
 
     const results = await Promise.all(ids.map(async id => {
       const [v1, v2] = await Promise.all([
@@ -244,7 +249,7 @@ export async function resolveStream(
     }));
 
     const candidates = results.flatMap(result => result.sources);
-    const embedUrl = results.find(result => Boolean(result.embedUrl))?.embedUrl || '';
+    const embedUrl = results.find(result => Boolean(result.embedUrl))?.embedUrl || v1Match?.embedUrl || v2Match?.embedUrl || '';
     const unique = candidates.filter((source, index, all) =>
       all.findIndex(item => item.url === source.url) === index
     );
