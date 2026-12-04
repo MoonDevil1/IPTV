@@ -101,12 +101,6 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
   const [drawerTab, setDrawerTab] = useState<'channels' | 'sources'>('channels');
   const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({});
   const [isPlaying, setIsPlaying] = useState(true);
-  const [availableSources, setAvailableSources] = useState<ResolvedStream[]>([]);
-  const [activeSourceId, setActiveSourceId] = useState('');
-  const [activeServer, setActiveServer] = useState('');
-  const [drawerTab, setDrawerTab] = useState<'channels' | 'sources'>('channels');
-  const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({});
-  const [isPlaying, setIsPlaying] = useState(true);
   const [audioLabel, setAudioLabel] = useState('Auto');
   const [qualityLabel, setQualityLabel] = useState('Auto');
   const [subtitleLabel, setSubtitleLabel] = useState('Off');
