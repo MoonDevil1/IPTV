@@ -88,8 +88,8 @@ function registerDnsHandlers() {
         cacheUsage: 'disallowed',
         secureDnsPolicy: dnsSettings.mode === 'system' ? 'disable' : 'allow',
       });
-      const addresses = Array.isArray(result?.addresses)
-        ? result.addresses.map(item => typeof item === 'string' ? item : item?.ip || item?.address).filter(Boolean)
+      const addresses = Array.isArray(result?.endpoints)
+        ? result.endpoints.map(endpoint => endpoint?.address).filter(Boolean)
         : [];
       return { ok: addresses.length > 0, host, addresses, error: addresses.length ? undefined : 'The resolver returned no IP addresses.' };
     } catch (error) {
