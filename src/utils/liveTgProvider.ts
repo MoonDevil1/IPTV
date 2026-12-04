@@ -56,17 +56,30 @@ function normalizeName(value: string): string {
   return value.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]/g, '');
 }
 
+function isNumeric(value: string): boolean {
+  return value.length > 0 && Array.from(value).every(character => character >= '0' && character <= '9');
+}
+
+function isHttpUrl(value: string): boolean {
+  return value.startsWith('https://') || value.startsWith('http://');
+}
+
 function getChannelIds(playlistUrl: string, tvgId: string, channelName: string, sourceIds?: string | string[]): string[] {
   const ids = Array.isArray(sourceIds) ? sourceIds : sourceIds ? [sourceIds] : [];
   let urlId = '';
   try {
     const parsed = new URL(playlistUrl);
     urlId = parsed.searchParams.get('id') || parsed.searchParams.get('channelId') || parsed.searchParams.get('cid') || '';
-    if (!urlId) urlId = parsed.pathname.match(/\\/(?:channels|watch|embed|stream)\\/([a-z0-9-]+)\\/?$/i)?.[1] || '';
+    if (!urlId) {
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      const last = segments[segments.length - 1] || '';
+      const previous = segments[segments.length - 2] || '';
+      if (['channels', 'watch', 'embed', 'stream'].includes(previous.toLowerCase())) urlId = last;
+    }
   } catch { /* Relative or malformed URL. */ }
 
-  return Array.from(new Set([...ids, urlId, tvgId, channelName.toLowerCase().replace(/[^a-z0-9]+/g, '')]
-    .map(value => value.trim()).filter(Boolean)));
+  const nameId = channelName.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  return Array.from(new Set([...ids, urlId, tvgId, nameId].map(value => value.trim()).filter(Boolean)));
 }
 
 function inferType(url: string, declared?: string): ResolvedStream['type'] {
@@ -74,8 +87,9 @@ function inferType(url: string, declared?: string): ResolvedStream['type'] {
   if (type === 'mpd' || type.includes('dash')) return 'mpd';
   if (type === 'hls' || type.includes('mpegurl') || type.includes('m3u8')) return 'hls';
   if (type === 'mp4') return 'mp4';
-  if (/\\.mpd(?:$|[?#])/i.test(url)) return 'mpd';
-  if (/\\.m3u8(?:$|[?#])/i.test(url)) return 'hls';
+  const path = url.split('?')[0].split('#')[0].toLowerCase();
+  if (path.endsWith('.mpd')) return 'mpd';
+  if (path.endsWith('.m3u8')) return 'hls';
   return 'mp4';
 }
 
@@ -103,14 +117,14 @@ function mapV1Sources(details: ChannelDetails): ResolvedStream[] {
     const url = typeof item?.url === 'string' ? item.url
       : typeof item?.playable === 'string' ? item.playable
       : typeof item?.link === 'string' ? item.link : '';
-    if (!/^https?:\\/\\//i.test(url)) return [];
+    if (!isHttpUrl(url)) return [];
     return [{
-      id: `v1:${String(item.key || item.id || index + 1)}`,
+      id: 'v1:' + String(item.key || item.id || index + 1),
       url,
       type: inferType(url, item.type),
       headers: isHeaders(item.headers) ? item.headers : (isHeaders(details.headers) ? details.headers : {}),
       drm: item.drm || details.drm || undefined,
-      server: item.server || item.label || item.name || `Server ${index + 1}`,
+      server: item.server || item.label || item.name || 'Server ' + (index + 1),
       quality: item.quality,
       tags: parseTags(item.tags),
     }];
@@ -121,14 +135,14 @@ function mapV2Sources(details: ChannelDetails): ResolvedStream[] {
   const servers = Array.isArray(details.servers) ? details.servers : [];
   return servers.flatMap((item, index) => {
     const url = item?.playable || item?.url || item?.link || '';
-    if (typeof url !== 'string' || !/^https?:\\/\\//i.test(url)) return [];
+    if (typeof url !== 'string' || !isHttpUrl(url)) return [];
     return [{
-      id: `v2:${String(item.key || item.id || index + 1)}`,
+      id: 'v2:' + String(item.key || item.id || index + 1),
       url,
       type: inferType(url, item.type || 'hls'),
       headers: isHeaders(item.headers) ? item.headers : (isHeaders(details.headers) ? details.headers : {}),
       drm: item.drm || details.drm || undefined,
-      server: item.label || item.server || item.name || `Server ${index + 1}`,
+      server: item.label || item.server || item.name || 'Server ' + (index + 1),
       quality: item.quality,
       tags: parseTags(item.tags),
     }];
@@ -162,10 +176,10 @@ export async function resolveStream(
   try {
     // When the source only has a label/name, search both catalogues to find
     // the numeric ID. Keep all candidates because V1 and V2 ID spaces overlap.
-    if (!ids.some(id => /^\\d+$/.test(id))) {
+    if (!ids.some(isNumeric)) {
       const searchCatalogue = async (base: string) => {
         try {
-          const response = await fetch(`${base}?q=${encodeURIComponent(channelName)}`, {
+          const response = await fetch(base + '?q=' + encodeURIComponent(channelName), {
             cache: 'no-store',
             headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
           });
@@ -185,15 +199,14 @@ export async function resolveStream(
 
     const results = await Promise.all(ids.map(async id => {
       const [v1, v2] = await Promise.all([
-        fetchJson(`${CHANNEL_API_URL}/${encodeURIComponent(id)}`),
-        fetchJson(`${CHANNEL_V2_API_URL}/${encodeURIComponent(id)}`),
+        fetchJson(CHANNEL_API_URL + '/' + encodeURIComponent(id)),
+        fetchJson(CHANNEL_V2_API_URL + '/' + encodeURIComponent(id)),
       ]);
       const sources: ResolvedStream[] = [];
-      // The numeric V1 and V2 IDs can refer to different channels. Verify the
-      // returned name before using the signed stream so a numeric collision
-      // never silently plays another channel.
-      if (v1 && isChannelMatch(v1, normalizedName)) sources.push(...mapV1Sources(v1));
-      if (v2 && isChannelMatch(v2, normalizedName)) sources.push(...mapV2Sources(v2));
+      // V1 and V2 numeric IDs may overlap. Verify channel names before accepting
+      // each response so an ID collision cannot silently play a different channel.
+      if (v1 && isChannelMatch(v1, channelName)) sources.push(...mapV1Sources(v1));
+      if (v2 && isChannelMatch(v2, channelName)) sources.push(...mapV2Sources(v2));
       return sources;
     }));
 
@@ -204,7 +217,7 @@ export async function resolveStream(
     if (!unique.length) return null;
     return { ...unique[0], alternatives: unique };
   } catch (error) {
-    console.error(`Failed to resolve stream for ${channelName}:`, error);
+    console.error('Failed to resolve stream for ' + channelName + ':', error);
     return null;
   }
 }
@@ -216,7 +229,8 @@ export function buildClearKeyConfig(drm: StreamDrm): Record<string, string> {
 
   const output: Record<string, string> = {};
   for (const [kid, key] of Object.entries(values)) {
-    if (/^[0-9a-f]{32}$/i.test(kid) && /^[0-9a-f]{32}$/i.test(key)) {
+    if (kid.length === 32 && key.length === 32 &&
+      Array.from(kid + key).every(character => '0123456789abcdefABCDEF'.includes(character))) {
       output[kid.toLowerCase()] = key.toLowerCase();
     }
   }
