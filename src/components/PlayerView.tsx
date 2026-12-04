@@ -101,6 +101,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
   const [iframeUrl, setIframeUrl] = useState('');
   const [controlsVisible, setControlsVisible] = useState(true);
   const [activityTick, setActivityTick] = useState(0);
+  const [channelListScrollTop, setChannelListScrollTop] = useState(0);
   const [drawerTab, setDrawerTab] = useState<'channels' | 'sources'>('channels');
   const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({});
   const [isPlaying, setIsPlaying] = useState(true);
@@ -120,6 +121,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
   const [favorites, setFavorites] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('iptv_favorites') || '[]'); } catch { return []; }
   });
+  const channelListRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerRef = useRef<shaka.Player | null>(null);
   const requestRef = useRef(0);
@@ -140,7 +142,27 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
     (!search || ch.name.toLowerCase().includes(search.toLowerCase()))
   ), [channels, category, favoriteOnly, favorites, search]);
 
+  const channelRowHeight = 61;
+  const channelListStart = Math.max(0, Math.floor(channelListScrollTop / channelRowHeight) - 8);
+  const channelListEnd = Math.min(visibleChannels.length, channelListStart + 28);
+  const windowedChannels = visibleChannels.slice(channelListStart, channelListEnd);
+
   useEffect(() => { localStorage.setItem('iptv_favorites', JSON.stringify(favorites)); }, [favorites]);
+
+  useEffect(() => {
+    setChannelListScrollTop(0);
+    if (channelListRef.current) channelListRef.current.scrollTop = 0;
+  }, [search, category, favoriteOnly]);
+
+  useEffect(() => {
+    if (!isPlaylistOpen || drawerTab !== 'channels' || !channelListRef.current) return;
+    const index = visibleChannels.findIndex(item => item.id === channel.id);
+    if (index >= 0) {
+      const top = Math.max(0, (index - 4) * channelRowHeight);
+      channelListRef.current.scrollTop = top;
+      setChannelListScrollTop(top);
+    }
+  }, [isPlaylistOpen, drawerTab, channel.id, visibleChannels]);
 
   useEffect(() => {
     if (!channel.tvgId) { setEpgData(null); return; }
@@ -745,15 +767,27 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
             </select>
             <button onClick={() => setFavoriteOnly(!favoriteOnly)} className={`vega-favorites-filter ${favoriteOnly ? 'active' : ''}`}><Star size={13} fill={favoriteOnly ? 'currentColor' : 'none'} /> Favourites</button>
           </div>
-          <div className="vega-panel-list">
-            {visibleChannels.map((item, index) => <div key={item.id} className={`vega-channel-row ${item.id === channel.id ? 'selected' : ''}`}>
-              <button onClick={() => { onChannelChange(item); setIsPlaylistOpen(false); }} className="vega-channel-select">
-                <span className="vega-channel-index">{String(index + 1).padStart(2, '0')}</span>
-                <span className="vega-row-logo">{item.logo ? <img src={item.logo} alt="" loading="lazy" onError={event => { event.currentTarget.style.display = 'none'; }} /> : item.name.slice(0, 1).toUpperCase()}</span>
-                <span className="vega-row-copy"><strong>{item.name}</strong><small>{item.category || 'Uncategorized'}{item.sources?.length > 1 ? ` · ${item.sources.length} sources` : ''}</small></span>
-              </button>
-              <button onClick={() => setFavorites(current => current.includes(item.id) ? current.filter(id => id !== item.id) : [...current, item.id])} className={`vega-row-favorite ${favorites.includes(item.id) ? 'active' : ''}`} title="Toggle favourite"><Star size={14} fill={favorites.includes(item.id) ? 'currentColor' : 'none'} /></button>
-            </div>)}
+          <div
+            ref={channelListRef}
+            className="vega-panel-list"
+            onScroll={event => {
+              const next = Math.floor(event.currentTarget.scrollTop / channelRowHeight) * channelRowHeight;
+              setChannelListScrollTop(previous => previous === next ? previous : next);
+            }}
+          >
+            {channelListStart > 0 && <div aria-hidden="true" style={{ height: channelListStart * channelRowHeight }} />}
+            {windowedChannels.map((item, index) => {
+              const channelIndex = channelListStart + index;
+              return <div key={item.id} className={`vega-channel-row ${item.id === channel.id ? 'selected' : ''}`}>
+                <button onClick={() => { onChannelChange(item); setIsPlaylistOpen(false); }} className="vega-channel-select">
+                  <span className="vega-channel-index">{String(channelIndex + 1).padStart(2, '0')}</span>
+                  <span className="vega-row-logo">{item.logo ? <img src={item.logo} alt="" loading="lazy" onError={event => { event.currentTarget.style.display = 'none'; }} /> : item.name.slice(0, 1).toUpperCase()}</span>
+                  <span className="vega-row-copy"><strong>{item.name}</strong><small>{item.category || 'Uncategorized'}{item.sources?.length > 1 ? ` · ${item.sources.length} sources` : ''}</small></span>
+                </button>
+                <button onClick={() => setFavorites(current => current.includes(item.id) ? current.filter(id => id !== item.id) : [...current, item.id])} className={`vega-row-favorite ${favorites.includes(item.id) ? 'active' : ''}`} title="Toggle favourite"><Star size={14} fill={favorites.includes(item.id) ? 'currentColor' : 'none'} /></button>
+              </div>;
+            })}
+            {channelListEnd < visibleChannels.length && <div aria-hidden="true" style={{ height: (visibleChannels.length - channelListEnd) * channelRowHeight }} />}
             {!visibleChannels.length && <div className="vega-empty-state">No channels found.</div>}
           </div>
         </> : <>
