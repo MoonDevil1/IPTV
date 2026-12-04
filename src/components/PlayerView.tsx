@@ -317,8 +317,14 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       }
 
       // Keep every unique source and show it in the in-player server selector.
+      const sourceFingerprint = (item: ResolvedStream) => JSON.stringify([
+        item.url,
+        item.headers || {},
+        item.drm || null,
+        item.licenseKey || null,
+      ]);
       candidates = candidates.filter((item, index, list) =>
-        Boolean(item.url) && list.findIndex(other => other.url === item.url) === index
+        Boolean(item.url) && list.findIndex(other => sourceFingerprint(other) === sourceFingerprint(item)) === index
       );
       setAvailableSources(candidates);
       if (!candidates.length) {
