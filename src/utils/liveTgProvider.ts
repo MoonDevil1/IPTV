@@ -14,7 +14,7 @@ export interface StreamDrm {
 export interface ResolvedStream {
   id: string;
   url: string;
-  type: 'mpd' | 'hls' | 'mp4';
+  type: 'mpd' | 'hls' | 'mp4' | 'auto';
   headers: Record<string, string>;
   drm?: StreamDrm;
   server: string;
@@ -115,7 +115,7 @@ function inferType(url: string, declared?: string): ResolvedStream['type'] {
   const path = url.split('?')[0].split('#')[0].toLowerCase();
   if (path.endsWith('.mpd')) return 'mpd';
   if (path.endsWith('.m3u8')) return 'hls';
-  return 'mp4';
+  return 'auto';
 }
 
 function isHeaders(value: unknown): value is Record<string, string> {
