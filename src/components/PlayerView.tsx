@@ -200,6 +200,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
     setIsLoading(true);
     setNeedsPlay(false);
     setSourceErrors({});
+    setAvailableSources([]);
+    setActiveSourceId('');
+    setActiveServer('');
     fallbackInProgressRef.current = true;
     nativePlaybackRef.current = false;
 
@@ -209,11 +212,15 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       setSubtitleLabel('Off');
 
       // Resolve fresh signed links just before playback; never persist expired URLs.
+      const sourceIds = Array.from(new Set([
+        channel.apiChannelId,
+        ...(channel.sources || []).map(source => source.apiChannelId),
+      ].filter((value): value is string => Boolean(value))));
       const resolved = await resolveStream(
         channel.url,
         channel.name,
         channel.tvgId,
-        channel.apiChannelId,
+        sourceIds,
       ).catch(() => null);
       if (request !== requestRef.current) return;
 
