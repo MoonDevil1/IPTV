@@ -42,6 +42,16 @@ DNS configuration is persisted in the app's user-data folder and applied through
 
 The **Test lookup** control runs a fresh resolver lookup without using a cached result.
 
+## Playlist parser regression test
+
+Run the focused LiveTGTV M3U regression test:
+
+```bash
+npm run test:parser
+```
+
+The test verifies escaped `manifest_type` / `license_key` metadata, cookies, signed URLs and duplicate channel entries with multiple sources.
+
 ## Development
 
 Requirements: Node.js 20+ and npm.
@@ -63,7 +73,7 @@ Build the Windows NSIS installer:
 npm run electron:build
 ```
 
-The installer is written to the `release/` directory.
+The installer is written to the `release/` directory. The Windows GitHub Actions workflow runs the parser regression test, TypeScript/Vite build and NSIS packaging before uploading the installer artifact.
 
 ## Automatic updates
 
