@@ -250,8 +250,14 @@ export async function resolveStream(
 
     const candidates = results.flatMap(result => result.sources);
     const embedUrl = results.find(result => Boolean(result.embedUrl))?.embedUrl || v1Match?.embedUrl || v2Match?.embedUrl || '';
+    const fingerprint = (source: ResolvedStream) => JSON.stringify([
+      source.url,
+      source.headers || {},
+      source.drm || null,
+      source.licenseKey || null,
+    ]);
     const unique = candidates.filter((source, index, all) =>
-      all.findIndex(item => item.url === source.url) === index
+      all.findIndex(item => fingerprint(item) === fingerprint(source)) === index
     );
     if (!unique.length) {
       return embedUrl ? {
