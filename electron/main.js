@@ -46,7 +46,6 @@ function applyDnsSettings(value) {
   app.configureHostResolver({
     secureDnsMode: settings.mode === 'system' ? 'off' : settings.mode,
     secureDnsServers: settings.mode === 'system' ? [] : [endpoint],
-    enableHappyEyeballs: true,
   });
 }
 
