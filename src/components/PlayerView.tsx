@@ -97,6 +97,10 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
   const [availableSources, setAvailableSources] = useState<ResolvedStream[]>([]);
   const [activeSourceId, setActiveSourceId] = useState('');
   const [activeServer, setActiveServer] = useState('');
+  const [embedUrl, setEmbedUrl] = useState('');
+  const [iframeUrl, setIframeUrl] = useState('');
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [activityTick, setActivityTick] = useState(0);
   const [drawerTab, setDrawerTab] = useState<'channels' | 'sources'>('channels');
   const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({});
   const [isPlaying, setIsPlaying] = useState(true);
@@ -211,6 +215,8 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
     setAvailableSources([]);
     setActiveSourceId('');
     setActiveServer('');
+    setEmbedUrl('');
+    setIframeUrl('');
     fallbackInProgressRef.current = true;
     nativePlaybackRef.current = false;
 
@@ -231,6 +237,8 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         sourceIds,
       ).catch(() => null);
       if (request !== requestRef.current) return;
+      const providerEmbedUrl = resolved?.embedUrl || '';
+      setEmbedUrl(providerEmbedUrl);
 
       const playlistSources: ResolvedStream[] = (channel.sources || []).map((source: ChannelSource, index) => ({
         id: `playlist-${source.id}`,
@@ -271,7 +279,19 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         Boolean(item.url) && list.findIndex(other => other.url === item.url) === index
       );
       setAvailableSources(candidates);
-      if (!candidates.length) throw new Error('No playable source was returned by the channel API or playlist.');
+      if (!candidates.length) {
+        if (providerEmbedUrl) {
+          fallbackInProgressRef.current = false;
+          setIframeUrl(providerEmbedUrl);
+          setActiveSourceId('embed');
+          setActiveServer('TG TV embedded player');
+          setPlaybackError('');
+          setIsLoading(false);
+          setIsPlaying(false);
+          return;
+        }
+        throw new Error('No playable source or official embed player was returned for this channel.');
+      }
 
       if (preferredSourceId) {
         const selected = candidates.find(item => item.id === preferredSourceId);
@@ -393,6 +413,15 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
           return `${label}: ${reason}`;
         })
         .join(' · ');
+      if (providerEmbedUrl) {
+        setIframeUrl(providerEmbedUrl);
+        setActiveSourceId('embed');
+        setActiveServer('TG TV embedded player');
+        setPlaybackError('');
+        setIsLoading(false);
+        setIsPlaying(false);
+        return;
+      }
       setPlaybackError(tried > 1
         ? `All ${tried} available sources failed. ${errorSummary || lastMessage}`
         : lastMessage || 'The stream could not be played.');
@@ -489,6 +518,17 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
     }
   };
 
+  const showPlayerControls = () => {
+    setControlsVisible(true);
+    setActivityTick(value => value + 1);
+  };
+
+  useEffect(() => {
+    if (!controlsVisible || isPlaylistOpen || isSettingsOpen || isLoading || playbackError || needsPlay) return;
+    const timer = window.setTimeout(() => setControlsVisible(false), 3600);
+    return () => window.clearTimeout(timer);
+  }, [activityTick, controlsVisible, isPlaylistOpen, isSettingsOpen, isLoading, playbackError, needsPlay, channel.id]);
+
   const togglePlayback = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -553,7 +593,12 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
   }, [channels, channel.id, onChannelChange]);
 
   return (
-    <div id="player-stage" className="vega-player h-full w-full relative overflow-hidden bg-black text-white">
+    <div
+      id="player-stage"
+      className={`vega-player h-full w-full relative overflow-hidden bg-black text-white ${controlsVisible || isPlaylistOpen || isSettingsOpen ? 'controls-visible' : 'controls-hidden'}`}
+      onMouseMove={showPlayerControls}
+      onTouchStart={showPlayerControls}
+    >
       <div className="vega-player-top">
         <button onClick={onBack} className="vega-icon-button" aria-label="Back to channels" title="Back"><ArrowLeft size={19} /></button>
         <div className="vega-now-playing">
@@ -583,7 +628,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         </div>
       </div>
 
-      <div className="vega-video-stage" onWheel={event => {
+      <div className="vega-video-stage" onClick={event => {
+        if (event.target === event.currentTarget || event.target === videoRef.current) showPlayerControls();
+      }} onDoubleClick={toggleFullscreen} onWheel={event => {
         event.preventDefault();
         const video = videoRef.current;
         if (!video) return;
@@ -600,6 +647,15 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
           onPause={() => setIsPlaying(false)}
           onVolumeChange={event => setVolumePercent(Math.round(event.currentTarget.volume * 100))}
         />
+        {iframeUrl && <iframe
+          key={iframeUrl}
+          src={iframeUrl}
+          title={`${channel.name} — TG TV player`}
+          className="vega-embed-frame"
+          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+        />}
 
         {(isLoading || playbackError || needsPlay) && <div className="vega-playback-state">
           <div className="vega-state-content">
@@ -625,11 +681,13 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         </div>
         <div className="vega-dock-center">
           <button onClick={() => changeChannelBy(-1)} className="vega-icon-button" title="Previous channel"><SkipBack size={18} /></button>
-          <button onClick={togglePlayback} className="vega-play-button" title={isPlaying ? 'Pause' : 'Play'}>{isPlaying ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}</button>
+          {iframeUrl
+            ? <span className="vega-embed-status">TG TV player</span>
+            : <button onClick={togglePlayback} className="vega-play-button" title={isPlaying ? 'Pause' : 'Play'}>{isPlaying ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}</button>}
           <button onClick={() => changeChannelBy(1)} className="vega-icon-button" title="Next channel"><SkipForward size={18} /></button>
         </div>
         <div className="vega-dock-actions">
-          <label className="vega-volume-control" title="Volume">
+          {!iframeUrl && <label className="vega-volume-control" title="Volume">
             <Volume2 size={16} />
             <input type="range" min="0" max="100" step="1" value={volumePercent} onChange={event => {
               const value = Number(event.target.value);
@@ -637,7 +695,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
               setVolumePercent(value);
             }} aria-label="Volume" />
             <span>{volumePercent}%</span>
-          </label>
+          </label>}
           <button onClick={() => { setDrawerTab('channels'); setIsPlaylistOpen(true); }} className="vega-pill-button" title="Browse channels"><List size={15} /><span>Channels</span></button>
           <button onClick={() => { setDrawerTab('sources'); setIsPlaylistOpen(true); }} className="vega-pill-button" title="Select playback source"><Server size={15} /><span>Servers</span></button>
         </div>
@@ -684,7 +742,12 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
                 {selected ? <Check size={16} /> : failed ? <AlertCircle size={15} className="vega-source-error" /> : <Server size={14} className="vega-source-arrow" />}
               </button>;
             })}
-            {!availableSources.length && <div className="vega-empty-state">Source list is loading. Retry the channel to refresh its available servers.</div>}
+            {embedUrl && <button onClick={() => { setIframeUrl(embedUrl); setActiveSourceId('embed'); setActiveServer('TG TV embedded player'); setPlaybackError(''); setIsPlaylistOpen(false); }} className={`vega-source-row ${activeSourceId === 'embed' ? 'selected' : ''}`}>
+              <span className="vega-source-icon"><Server size={16} /></span>
+              <span className="vega-row-copy"><strong>Official TG TV player</strong><small>Website embed fallback</small><em>{activeSourceId === 'embed' ? 'Currently selected' : 'Use the embedded player'}</em></span>
+              {activeSourceId === 'embed' ? <Check size={16} /> : <Server size={14} />}
+            </button>}
+            {!availableSources.length && !embedUrl && <div className="vega-empty-state">Source list is loading. Retry the channel to refresh its available servers.</div>}
           </div>
         </>}
       </div>
