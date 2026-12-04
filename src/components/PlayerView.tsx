@@ -5,7 +5,7 @@ import 'shaka-player/dist/controls.css';
 import { Channel } from '../utils/m3uParser';
 import { fetchEPG, EPGData } from '../utils/epg';
 import { resolveStream } from '../utils/liveTgProvider';
-import { buildShakaDrmConfig } from '../utils/streamDrm';
+import { buildShakaDrmConfig, decodeDrmCertificate } from '../utils/streamDrm';
 
 function base64UrlToHex(value: string): string {
   try {
@@ -102,6 +102,10 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
   const [needsPlay, setNeedsPlay] = useState(false);
   const [volumePercent, setVolumePercent] = useState(100);
   const headersRef = useRef<Record<string, string>>(channel.headers || {});
+  const streamOriginRef = useRef<string | null>(null);
+  const licenseOriginRef = useRef<string | null>(null);
+  const drmHeadersRef = useRef<Record<string, string>>({});
+  const base64CertificateRef = useRef(false);
   const channelHeadersKey = JSON.stringify(channel.headers || {});
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('All');
@@ -147,8 +151,25 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       shaka.polyfill.installAll();
       const player = new shaka.Player(videoRef.current);
       playerRef.current = player;
-      player.getNetworkingEngine()?.registerRequestFilter((_type: any, request: any) => {
-        Object.assign(request.headers, headersRef.current);
+      const requestTypes = shaka.net.NetworkingEngine.RequestType;
+      player.getNetworkingEngine()?.registerRequestFilter((type: any, request: any) => {
+        const destinations = request.uris.map((uri: string) => new URL(uri));
+        if (type === requestTypes.LICENSE) {
+          if (!licenseOriginRef.current || destinations.some((url: URL) => url.origin !== licenseOriginRef.current)) {
+            throw new Error('Unexpected DRM license destination.');
+          }
+          Object.assign(request.headers, drmHeadersRef.current);
+          return;
+        }
+        if ((type === requestTypes.MANIFEST || type === requestTypes.SEGMENT) &&
+            streamOriginRef.current && destinations.every((url: URL) => url.origin === streamOriginRef.current)) {
+          Object.assign(request.headers, headersRef.current);
+        }
+      });
+      player.getNetworkingEngine()?.registerResponseFilter((type: any, response: any) => {
+        if (type === requestTypes.SERVER_CERTIFICATE && base64CertificateRef.current) {
+          response.data = decodeDrmCertificate(response.data);
+        }
       });
       player.addEventListener('error', async (event: any) => {
         const detail = event.detail;
@@ -208,6 +229,10 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange 
       const streamType = resolved?.type || channel.manifestType || (/\.(?:mp4|m4v)(?:$|[?#])/i.test(channel.url) ? 'mp4' : '');
       const streamHeaders = { ...(channel.headers || {}), ...(resolved?.headers || {}) };
       headersRef.current = streamHeaders;
+      streamOriginRef.current = new URL(streamUrl).origin;
+      licenseOriginRef.current = resolved?.drm?.licenseServer ? new URL(resolved.drm.licenseServer).origin : null;
+      drmHeadersRef.current = resolved?.drm?.headers || {};
+      base64CertificateRef.current = Boolean(resolved?.drm?.base64Certificate);
 
       const drmConfig = await buildShakaDrmConfig(resolved?.drm);
       if (request !== requestRef.current) return;
