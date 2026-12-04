@@ -330,3 +330,387 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .field-control:disabled { cursor: not-allowed; opacity: .45; }
 .field-label { display: block; color: #ccc; font-size: 11px; font-weight: 600; }
 .field-help { color: #777; font-size: 10px; line-height: 1.6; }
+
+
+/* Vega-inspired, black-only playback surface */
+.vega-player {
+  position: relative;
+  isolation: isolate;
+  background: #000;
+  color: #f5f5f5;
+}
+.vega-video-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #000;
+}
+.vega-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+.vega-embed-frame {
+  position: absolute;
+  z-index: 8;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #000;
+}
+.vega-player-top {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  min-height: 72px;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 24px;
+  border-bottom: 1px solid rgba(255,255,255,.055);
+  background: linear-gradient(180deg, rgba(0,0,0,.9), rgba(0,0,0,.48) 74%, transparent);
+  transition: transform 220ms ease, opacity 220ms ease;
+}
+.vega-now-playing {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+}
+.vega-channel-logo {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #333;
+  border-radius: 8px;
+  background: #101010;
+  color: #eee;
+  font-size: 15px;
+  font-weight: 650;
+}
+.vega-channel-logo img { width: 100%; height: 100%; object-fit: contain; padding: 4px; }
+.vega-channel-heading { min-width: 0; }
+.vega-channel-title {
+  overflow: hidden;
+  color: #f5f5f5;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vega-channel-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px;
+  color: #aaa;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+}
+.vega-live-dot { width: 6px; height: 6px; border-radius: 50%; background: #eee; }
+.vega-meta-separator { color: #666; }
+.vega-top-actions, .vega-dock-actions, .vega-dock-center {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.vega-icon-button {
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: rgba(15,15,15,.66);
+  color: #ddd;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.vega-icon-button:hover { border-color: #454545; background: #242424; color: #fff; }
+.vega-icon-button:focus-visible, .vega-pill-button:focus-visible, .vega-play-button:focus-visible {
+  outline: 2px solid #ddd;
+  outline-offset: 2px;
+}
+.vega-pill-button {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid #373737;
+  border-radius: 999px;
+  background: rgba(17,17,17,.84);
+  padding: 0 13px;
+  color: #e5e5e5;
+  font-size: 10px;
+  font-weight: 600;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.vega-pill-button:hover { border-color: #656565; background: #252525; }
+.vega-pill-button small {
+  display: inline-grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  border-radius: 999px;
+  background: #353535;
+  padding: 0 4px;
+  color: #eee;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.vega-menu {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 224px;
+  overflow: hidden;
+  border: 1px solid #383838;
+  border-radius: 10px;
+  background: rgba(15,15,15,.98);
+  padding: 6px;
+  box-shadow: 0 18px 55px rgba(0,0,0,.65);
+}
+.vega-menu-label, .vega-panel-eyebrow {
+  padding: 8px 10px 7px;
+  color: #777;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.vega-menu button {
+  display: flex;
+  width: 100%;
+  min-height: 38px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-radius: 6px;
+  padding: 0 10px;
+  color: #e6e6e6;
+  font-size: 11px;
+  text-align: left;
+}
+.vega-menu button:hover { background: #292929; }
+.vega-menu button span { color: #898989; font-size: 10px; }
+.vega-menu-divider { height: 1px; margin: 5px 3px; background: #292929; }
+
+.vega-playback-state {
+  position: absolute;
+  z-index: 25;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0,0,0,.76);
+  padding: 24px;
+  text-align: center;
+}
+.vega-state-content { display: flex; max-width: 600px; flex-direction: column; align-items: center; }
+.vega-loading-icon { margin-bottom: 15px; color: #eee; animation: vega-spin 1s linear infinite; }
+@keyframes vega-spin { to { transform: rotate(360deg); } }
+.vega-state-content > p { margin-top: 10px; color: #bdbdbd; font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+.vega-state-content > span { margin-top: 5px; color: #777; font-size: 10px; }
+.vega-state-content h2 { margin-top: 12px; color: #f4f4f4; font-size: 16px; font-weight: 650; }
+.vega-error-icon { color: #eee; }
+.vega-error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; margin-top: 18px; }
+.vega-primary-button, .vega-secondary-button {
+  display: inline-flex;
+  min-height: 39px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 7px;
+  padding: 0 14px;
+  font-size: 11px;
+  font-weight: 650;
+}
+.vega-primary-button { background: #eee; color: #090909; }
+.vega-primary-button:hover { background: #fff; }
+.vega-secondary-button { border: 1px solid #484848; background: #191919; color: #eee; }
+.vega-secondary-button:hover { background: #292929; }
+.vega-programme {
+  position: absolute;
+  z-index: 20;
+  bottom: 104px;
+  left: 28px;
+  width: min(540px, calc(100% - 56px));
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 9px;
+  background: rgba(0,0,0,.82);
+  padding: 14px 16px;
+  backdrop-filter: blur(16px);
+}
+.vega-programme-top { display: flex; align-items: center; gap: 10px; color: #999; font-size: 10px; font-variant-numeric: tabular-nums; }
+.vega-programme-live { border: 1px solid #777; border-radius: 3px; padding: 2px 5px; color: #eee; font-size: 8px; font-weight: 700; letter-spacing: .1em; }
+.vega-programme-title { margin-top: 10px; color: #f2f2f2; font-size: 13px; font-weight: 600; }
+.vega-programme-track { height: 3px; margin-top: 11px; overflow: hidden; border-radius: 5px; background: #383838; }
+.vega-programme-track span { display: block; height: 100%; background: #eee; }
+.vega-programme-next { margin-top: 9px; color: #818181; font-size: 10px; }
+.vega-programme-next strong { margin-left: 5px; color: #cfcfcf; font-weight: 500; }
+
+.vega-player-dock {
+  position: absolute;
+  z-index: 30;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  min-height: 94px;
+  grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+  align-items: center;
+  gap: 22px;
+  border-top: 1px solid rgba(255,255,255,.06);
+  background: linear-gradient(0deg, rgba(0,0,0,.97), rgba(0,0,0,.8) 72%, transparent);
+  padding: 14px 25px 17px;
+  transition: transform 220ms ease, opacity 220ms ease;
+}
+.vega-dock-channel { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.vega-dock-category { overflow: hidden; color: #777; font-size: 9px; letter-spacing: .08em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+.vega-dock-channel strong { overflow: hidden; color: #eee; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.vega-dock-source { overflow: hidden; color: #727272; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.vega-dock-center { justify-content: center; gap: 13px; }
+.vega-play-button {
+  display: inline-flex;
+  width: 48px;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #ededed;
+  color: #080808;
+  box-shadow: 0 5px 18px rgba(255,255,255,.1);
+  transition: transform 140ms ease, background 140ms ease;
+}
+.vega-play-button:hover { transform: scale(1.05); background: #fff; }
+.vega-embed-status { border: 1px solid #393939; border-radius: 999px; padding: 9px 14px; color: #bbb; font-size: 10px; }
+.vega-dock-actions { justify-content: flex-end; }
+.vega-volume-control { display: flex; align-items: center; gap: 9px; color: #c8c8c8; }
+.vega-volume-control input { width: 78px; accent-color: #eee; cursor: pointer; }
+.vega-volume-control span { min-width: 30px; color: #888; font-size: 9px; font-variant-numeric: tabular-nums; }
+
+.vega-controls-hidden .vega-player-top {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-110%);
+}
+.vega-controls-hidden .vega-player-dock {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(110%);
+}
+
+.vega-side-panel {
+  position: absolute;
+  z-index: 60;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  width: 390px;
+  max-width: min(92vw, 430px);
+  flex-direction: column;
+  border-left: 1px solid #333;
+  background: rgba(12,12,12,.985);
+  box-shadow: -22px 0 70px rgba(0,0,0,.6);
+  transform: translateX(102%);
+  transition: transform 260ms cubic-bezier(.2,.8,.2,1);
+}
+.vega-side-panel.visible { transform: translateX(0); }
+.vega-panel-backdrop {
+  position: absolute;
+  z-index: 50;
+  inset: 0;
+  border: 0;
+  background: rgba(0,0,0,.58);
+  cursor: default;
+}
+.vega-panel-header { display: flex; min-height: 74px; align-items: center; justify-content: space-between; border-bottom: 1px solid #292929; padding: 12px 17px; }
+.vega-panel-header .vega-panel-eyebrow { padding: 0; }
+.vega-panel-header h2 { margin-top: 5px; color: #f2f2f2; font-size: 15px; font-weight: 650; }
+.vega-panel-tabs { display: flex; gap: 4px; border-bottom: 1px solid #292929; padding: 10px 14px; }
+.vega-panel-tabs button {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0 10px;
+  color: #999;
+  font-size: 10px;
+  font-weight: 600;
+}
+.vega-panel-tabs button.active { border-color: #444; background: #242424; color: #f2f2f2; }
+.vega-panel-tabs span { color: #777; font-size: 9px; font-variant-numeric: tabular-nums; }
+.vega-panel-filters { display: grid; grid-template-columns: 1fr auto; gap: 8px; border-bottom: 1px solid #242424; padding: 12px; }
+.vega-search { display: flex; min-width: 0; height: 36px; grid-column: 1 / -1; align-items: center; gap: 8px; border: 1px solid #343434; border-radius: 6px; background: #080808; padding: 0 10px; color: #777; }
+.vega-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #eee; font-size: 11px; }
+.vega-search input::placeholder { color: #666; }
+.vega-panel-filters select { min-width: 0; height: 34px; border: 1px solid #333; border-radius: 6px; background: #161616; padding: 0 8px; color: #bbb; font-size: 10px; }
+.vega-favorites-filter { display: inline-flex; height: 34px; align-items: center; gap: 6px; border: 1px solid #333; border-radius: 6px; background: #141414; padding: 0 10px; color: #aaa; font-size: 10px; }
+.vega-favorites-filter.active { border-color: #777; background: #282828; color: #fff; }
+.vega-panel-list { min-height: 0; flex: 1; overflow-y: auto; padding: 7px; }
+.vega-channel-row { display: flex; min-height: 61px; align-items: center; gap: 4px; border: 1px solid transparent; border-radius: 7px; padding: 5px 5px 5px 7px; }
+.vega-channel-row:hover { background: #1b1b1b; }
+.vega-channel-row.selected { border-color: #444; background: #202020; }
+.vega-channel-select { display: flex; min-width: 0; flex: 1; align-items: center; gap: 10px; padding: 4px; text-align: left; }
+.vega-channel-index { width: 20px; flex: 0 0 20px; color: #555; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 9px; font-variant-numeric: tabular-nums; }
+.vega-row-logo { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; overflow: hidden; border: 1px solid #343434; border-radius: 6px; background: #0b0b0b; color: #aaa; font-size: 12px; font-weight: 650; }
+.vega-row-logo img { width: 100%; height: 100%; object-fit: contain; padding: 3px; }
+.vega-row-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; text-align: left; }
+.vega-row-copy strong { overflow: hidden; color: #e7e7e7; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.vega-row-copy small { overflow: hidden; color: #777; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.vega-row-copy em { color: #909090; font-size: 9px; font-style: normal; }
+.vega-row-favorite { display: grid; width: 31px; height: 31px; flex: 0 0 31px; place-items: center; border-radius: 5px; color: #666; }
+.vega-row-favorite:hover { background: #333; color: #eee; }
+.vega-row-favorite.active { color: #eee; }
+.vega-source-list { padding-top: 10px; }
+.vega-panel-note { border-bottom: 1px solid #262626; padding: 12px 15px; color: #888; font-size: 10px; line-height: 1.6; }
+.vega-source-row { display: flex; width: 100%; min-height: 66px; align-items: center; gap: 11px; border: 1px solid transparent; border-radius: 7px; padding: 9px 10px; color: #aaa; text-align: left; }
+.vega-source-row:hover { background: #1c1c1c; }
+.vega-source-row.selected { border-color: #424242; background: #222; }
+.vega-source-icon { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid #363636; border-radius: 6px; background: #101010; }
+.vega-source-arrow { color: #777; transform: rotate(180deg); }
+.vega-source-error { color: #aaa; }
+.vega-empty-state { padding: 30px 12px; color: #777; font-size: 10px; line-height: 1.6; text-align: center; }
+
+@media (max-width: 760px) {
+  .vega-player-top { min-height: 62px; gap: 8px; padding: 8px 10px; }
+  .vega-now-playing { justify-content: flex-start; }
+  .vega-channel-logo { width: 32px; height: 32px; flex-basis: 32px; }
+  .vega-channel-title { font-size: 11px; }
+  .vega-channel-meta { font-size: 8px; }
+  .vega-top-actions { gap: 3px; }
+  .vega-top-actions > .vega-pill-button { padding: 0 9px; }
+  .vega-icon-button { width: 34px; height: 34px; }
+  .vega-player-dock { min-height: 82px; grid-template-columns: minmax(0,1fr) auto; gap: 8px; padding: 10px 11px 13px; }
+  .vega-dock-channel { max-width: 155px; }
+  .vega-dock-center { justify-content: flex-end; gap: 6px; }
+  .vega-dock-actions { grid-column: 1 / -1; justify-content: space-between; }
+  .vega-volume-control input { width: 60px; }
+  .vega-programme { bottom: 112px; left: 10px; width: calc(100% - 20px); }
+  .vega-side-panel { width: 100%; max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vega-player-top, .vega-player-dock, .vega-side-panel, .vega-icon-button, .vega-play-button { transition: none; }
+}
