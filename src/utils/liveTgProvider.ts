@@ -42,6 +42,7 @@ interface ApiSource {
 
 interface ChannelDetails {
   id?: string | number;
+  name?: string;
   sources?: unknown;
   servers?: ApiSource[];
   drm?: StreamDrm | null;
@@ -51,17 +52,21 @@ interface ChannelDetails {
 const CHANNEL_API_URL = 'https://livetgtv.lovable.app/api/public/channels';
 const CHANNEL_V2_API_URL = 'https://livetgtv.lovable.app/api/public/v2/channels';
 
-function getChannelId(playlistUrl: string, tvgId: string, channelName: string, apiChannelId?: string): string {
+function normalizeName(value: string): string {
+  return value.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]/g, '');
+}
+
+function getChannelIds(playlistUrl: string, tvgId: string, channelName: string, sourceIds?: string | string[]): string[] {
+  const ids = Array.isArray(sourceIds) ? sourceIds : sourceIds ? [sourceIds] : [];
   let urlId = '';
   try {
     const parsed = new URL(playlistUrl);
     urlId = parsed.searchParams.get('id') || parsed.searchParams.get('channelId') || parsed.searchParams.get('cid') || '';
     if (!urlId) urlId = parsed.pathname.match(/\\/(?:channels|watch|embed|stream)\\/([a-z0-9-]+)\\/?$/i)?.[1] || '';
   } catch { /* Relative or malformed URL. */ }
-  if (apiChannelId && /^(?:\\d+|ls-[a-z0-9-]+)$/i.test(apiChannelId)) return apiChannelId;
-  if (/^(?:\\d+|ls-[a-z0-9-]+)$/i.test(urlId)) return urlId;
-  if (/^\\d+$/.test(tvgId)) return tvgId;
-  return urlId || apiChannelId || tvgId || channelName.toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+  return Array.from(new Set([...ids, urlId, tvgId, channelName.toLowerCase().replace(/[^a-z0-9]+/g, '')]
+    .map(value => value.trim()).filter(Boolean)));
 }
 
 function inferType(url: string, declared?: string): ResolvedStream['type'] {
@@ -84,18 +89,23 @@ function parseTags(value: unknown): string[] {
   return typeof value === 'string' ? value.split(/[|,;]/).map(item => item.trim()).filter(Boolean) : [];
 }
 
-function normalizeName(value: string): string {
-  return value.toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]/g, '');
+function isChannelMatch(details: ChannelDetails, expectedName: string): boolean {
+  if (!details.name) return true;
+  const actual = normalizeName(details.name);
+  const expected = normalizeName(expectedName);
+  return actual === expected || actual.includes(expected) || expected.includes(actual);
 }
 
 function mapV1Sources(details: ChannelDetails): ResolvedStream[] {
   const sources = Array.isArray(details.sources) ? details.sources : [];
   return sources.flatMap((value, index) => {
     const item = typeof value === 'string' ? { url: value } : value as ApiSource;
-    const url = typeof item?.url === 'string' ? item.url : '';
+    const url = typeof item?.url === 'string' ? item.url
+      : typeof item?.playable === 'string' ? item.playable
+      : typeof item?.link === 'string' ? item.link : '';
     if (!/^https?:\\/\\//i.test(url)) return [];
     return [{
-      id: String(item.key || item.id || item.label || `v1-${index + 1}`),
+      id: `v1:${String(item.key || item.id || index + 1)}`,
       url,
       type: inferType(url, item.type),
       headers: isHeaders(item.headers) ? item.headers : (isHeaders(details.headers) ? details.headers : {}),
@@ -113,7 +123,7 @@ function mapV2Sources(details: ChannelDetails): ResolvedStream[] {
     const url = item?.playable || item?.url || item?.link || '';
     if (typeof url !== 'string' || !/^https?:\\/\\//i.test(url)) return [];
     return [{
-      id: String(item.key || item.id || `v2-${index + 1}`),
+      id: `v2:${String(item.key || item.id || index + 1)}`,
       url,
       type: inferType(url, item.type || 'hls'),
       headers: isHeaders(item.headers) ? item.headers : (isHeaders(details.headers) ? details.headers : {}),
@@ -125,62 +135,69 @@ function mapV2Sources(details: ChannelDetails): ResolvedStream[] {
   });
 }
 
-/** Fetch fresh, short-lived stream URLs and retain every usable server the API returns. */
+async function fetchJson(url: string): Promise<ChannelDetails | null> {
+  try {
+    const response = await fetch(url, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+    });
+    if (!response.ok) return null;
+    return await response.json() as ChannelDetails;
+  } catch {
+    return null;
+  }
+}
+
+/** Resolve every matching V1 DASH source and V2 verified HLS relay server. */
 export async function resolveStream(
   playlistUrl: string,
   channelName: string,
   tvgId: string,
-  apiChannelId?: string,
+  sourceIds?: string | string[],
 ): Promise<ResolvedStream | null> {
-  let apiId = getChannelId(playlistUrl, tvgId, channelName, apiChannelId);
-  if (!apiId) return null;
-
   const normalizedName = normalizeName(channelName);
-  const catalogueLookup = async (url: string) => {
-    const response = await fetch(`${url}?q=${encodeURIComponent(channelName)}`, {
-      cache: 'no-store',
-      headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
-    });
-    if (!response.ok) return '';
-    const catalogue = await response.json() as { channels?: Array<{ id?: string | number; name?: string }> };
-    const exact = catalogue.channels?.find(item => normalizeName(item.name || '') === normalizedName);
-    const partial = exact || catalogue.channels?.find(item => normalizeName(item.name || '').includes(normalizedName));
-    return partial?.id === undefined ? '' : String(partial.id);
-  };
+  let ids = getChannelIds(playlistUrl, tvgId, channelName, sourceIds);
+  if (!ids.length) return null;
 
   try {
-    // Resolve non-numeric aliases against both public catalogues before playback.
-    if (!/^\\d+$/.test(apiId)) {
+    // When the source only has a label/name, search both catalogues to find
+    // the numeric ID. Keep all candidates because V1 and V2 ID spaces overlap.
+    if (!ids.some(id => /^\\d+$/.test(id))) {
+      const searchCatalogue = async (base: string) => {
+        try {
+          const response = await fetch(`${base}?q=${encodeURIComponent(channelName)}`, {
+            cache: 'no-store',
+            headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+          });
+          if (!response.ok) return '';
+          const catalogue = await response.json() as { channels?: Array<{ id?: string | number; name?: string }> };
+          const exact = catalogue.channels?.find(item => normalizeName(item.name || '') === normalizedName);
+          const partial = exact || catalogue.channels?.find(item => normalizeName(item.name || '').includes(normalizedName));
+          return partial?.id === undefined ? '' : String(partial.id);
+        } catch { return ''; }
+      };
       const [v1Id, v2Id] = await Promise.all([
-        catalogueLookup(CHANNEL_API_URL).catch(() => ''),
-        catalogueLookup(CHANNEL_V2_API_URL).catch(() => ''),
+        searchCatalogue(CHANNEL_API_URL),
+        searchCatalogue(CHANNEL_V2_API_URL),
       ]);
-      apiId = v1Id || v2Id || apiId;
+      ids = Array.from(new Set([v1Id, v2Id, ...ids].filter(Boolean)));
     }
 
-    let candidates: ResolvedStream[] = [];
-    const v1Response = await fetch(`${CHANNEL_API_URL}/${encodeURIComponent(apiId)}`, {
-      cache: 'no-store',
-      headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
-    });
-    if (v1Response.ok) {
-      const details = await v1Response.json() as ChannelDetails;
-      candidates = mapV1Sources(details);
-    }
+    const results = await Promise.all(ids.map(async id => {
+      const [v1, v2] = await Promise.all([
+        fetchJson(`${CHANNEL_API_URL}/${encodeURIComponent(id)}`),
+        fetchJson(`${CHANNEL_V2_API_URL}/${encodeURIComponent(id)}`),
+      ]);
+      const sources: ResolvedStream[] = [];
+      // The numeric V1 and V2 IDs can refer to different channels. Verify the
+      // returned name before using the signed stream so a numeric collision
+      // never silently plays another channel.
+      if (v1 && isChannelMatch(v1, normalizedName)) sources.push(...mapV1Sources(v1));
+      if (v2 && isChannelMatch(v2, normalizedName)) sources.push(...mapV2Sources(v2));
+      return sources;
+    }));
 
-    // V2 exposes independently verified HLS relay servers. Try it when V1 has
-    // no playable sources (for example, V2-only channels or unavailable V1 DRM).
-    if (!candidates.length) {
-      const v2Response = await fetch(`${CHANNEL_V2_API_URL}/${encodeURIComponent(apiId)}`, {
-        cache: 'no-store',
-        headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
-      });
-      if (v2Response.ok) {
-        const details = await v2Response.json() as ChannelDetails;
-        candidates = mapV2Sources(details);
-      }
-    }
-
+    const candidates = results.flat();
     const unique = candidates.filter((source, index, all) =>
       all.findIndex(item => item.url === source.url) === index
     );
