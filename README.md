@@ -2,6 +2,10 @@
 
 A Windows desktop IPTV player built with Electron, React and Shaka Player.
 
+## Latest Windows build
+
+Download the currently published installer from the [GitHub Releases page](https://github.com/MoonDevil1/IPTV/releases).
+
 ## Features
 
 - Multiple M3U/M3U8 playlists, with local playlist management and refresh.
