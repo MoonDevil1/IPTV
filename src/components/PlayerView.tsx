@@ -828,14 +828,14 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
             {!visibleChannels.length && <div className="vega-empty-state">No channels found.</div>}
           </div>
         </> : <>
-          <div className="vega-panel-note">Signed LiveTGTV links are refreshed when you retry or switch a server. Playlist alternatives remain available as fallbacks.</div>
+          <div className="vega-panel-note">Signed playlist URLs refresh immediately when playback opens and every four minutes while playing. Alternate sources remain available as fallbacks.</div>
           <div className="vega-panel-list vega-source-list">
             {availableSources.map((source, index) => {
               const selected = activeSourceId === source.id;
               const failed = Boolean(sourceErrors[source.id]);
               return <button key={source.id} onClick={() => { setIsPlaylistOpen(false); loadStream(playerRef.current!, source.id); }} className={`vega-source-row ${selected ? 'selected' : ''}`}>
                 <span className="vega-source-icon"><Server size={16} /></span>
-                <span className="vega-row-copy"><strong>{source.server || `Source ${index + 1}`}</strong><small>{[source.quality, ...(source.tags || [])].filter(Boolean).join(' · ') || source.type.toUpperCase()}</small><em>{selected ? 'Currently playing' : failed ? 'Failed on last attempt' : 'Not tested yet'}</em></span>
+                <span className="vega-row-copy"><strong>{source.server || `Source ${index + 1}`}</strong><small>{[source.quality, ...(source.tags || [])].filter(Boolean).join(' · ') || source.type.toUpperCase()}</small><em title={failed ? sourceErrors[source.id] : undefined}>{selected ? 'Currently playing' : failed ? sourceErrors[source.id] : 'Not tested yet'}</em></span>
                 {selected ? <Check size={16} /> : failed ? <AlertCircle size={15} className="vega-source-error" /> : <Server size={14} className="vega-source-arrow" />}
               </button>;
             })}
