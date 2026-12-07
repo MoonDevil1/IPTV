@@ -241,6 +241,8 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       disposed = true;
       requestRef.current++;
       const player = playerRef.current;
+      sourceOriginRef.current = '';
+      void window.premiumIptv?.setStreamHeaders('', {});
       playerRef.current = null;
       if (videoErrorHandler && videoRef.current) videoRef.current.removeEventListener('error', videoErrorHandler);
       if (player) player.destroy();
