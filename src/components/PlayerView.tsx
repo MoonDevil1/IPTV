@@ -222,6 +222,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
           return;
         }
 
+        void window.premiumIptv?.clearStreamHeaders().catch(() => {});
         console.error('Shaka playback error:', detail);
         const message = await describeShakaError(detail);
         setPlaybackError(detail?.code ? `Playback error ${detail.code}: ${message}` : message);
@@ -239,6 +240,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
             setPlaybackError(`Stream interrupted. Trying ${nextSource.server || 'the next source'}…`);
             void loadStreamRef.current(player, nextSource.id);
           } else if (nativePlaybackRef.current) {
+            void window.premiumIptv?.clearStreamHeaders().catch(() => {});
             setPlaybackError('This stream stopped or became unavailable.');
             setIsLoading(false);
           }
@@ -257,6 +259,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       requestRef.current++;
       const player = playerRef.current;
       playerRef.current = null;
+      void window.premiumIptv?.clearStreamHeaders().catch(() => {});
       if (videoErrorHandler && videoRef.current) videoRef.current.removeEventListener('error', videoErrorHandler);
       if (player) player.destroy();
     };
