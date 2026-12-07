@@ -778,3 +778,8 @@ select:focus-visible {
 .vega-row-copy small,
 .vega-row-copy em,
 .vega-panel-note { line-height: 1.45; }
+.vega-row-copy em {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
