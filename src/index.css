@@ -437,4 +437,5 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 @media (prefers-reduced-motion: reduce) {
   .vega-player-top, .vega-player-dock, .vega-side-panel, .vega-icon-button, .vega-play-button { transition: none; }
+  .vega-loading-icon { animation: none; }
 }
