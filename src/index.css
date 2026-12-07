@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+/* Native Windows typography keeps the player crisp and usable offline. */
 
 @tailwind base;
 @tailwind components;
@@ -7,7 +7,7 @@
 html { font-size: 18px; background: #000; }
 body {
   margin: 0;
-  font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
   background: #000;
   color: #f4f4f5;
 }
@@ -710,4 +710,68 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 @media (prefers-reduced-motion: reduce) {
   .vega-player-top, .vega-player-dock, .vega-side-panel, .vega-icon-button, .vega-play-button { transition: none; }
+}
+
+
+/* Unslop pass: quiet surfaces, clear hierarchy and no decorative glass effects. */
+:root {
+  color-scheme: dark;
+  --iptv-surface: #090909;
+  --iptv-line: #292929;
+  --iptv-line-strong: #484848;
+}
+.vega-player-top {
+  background: #050505;
+  backdrop-filter: none;
+  border-bottom-color: var(--iptv-line);
+}
+.vega-player-dock {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border: 0;
+  border-top: 1px solid var(--iptv-line);
+  border-radius: 0;
+  background: #080808;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.vega-side-panel,
+.vega-menu,
+.vega-programme {
+  background: var(--iptv-surface);
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.vega-side-panel { border-left-color: var(--iptv-line); }
+.vega-panel-header,
+.vega-panel-tabs,
+.vega-panel-filters,
+.vega-panel-note { border-color: var(--iptv-line); }
+.vega-channel-row.selected,
+.vega-source-row.selected {
+  border-color: var(--iptv-line-strong);
+  background: #171717;
+}
+.vega-play-button { box-shadow: none; }
+.vega-icon-button,
+.vega-pill-button,
+.vega-primary-button,
+.vega-secondary-button,
+.vega-channel-row,
+.vega-source-row { transition-duration: 140ms; }
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline-color: #f2f2f2;
+  outline-offset: 3px;
+}
+.vega-dock-source,
+.vega-row-copy small,
+.vega-row-copy em,
+.vega-panel-note { line-height: 1.45; }
+.vega-row-copy em {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
