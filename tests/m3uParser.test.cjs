@@ -52,5 +52,6 @@ test('LiveTGTV escaped M3U fields keep MPD, ClearKey, cookie and signed URL data
   assert.equal(channels[0].sources[0].headers['User-Agent'], 'PlayTV/7.1.5 (Linux;Android 8.1.0) ExoPlayerLib/2.11.7');
   assert.match(channels[0].sources[0].headers.Cookie, /^__hdnea__=st=/);
   assert.equal(channels[0].sources[1].licenseKey, '11111111111111111111111111111111:22222222222222222222222222222222');
+  assert.equal(channels[0].sources[1].headers.Cookie, '__hdnea__=second');
   assert.notEqual(channels[0].sources[0].id, channels[0].sources[1].id);
 });
