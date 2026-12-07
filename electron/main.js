@@ -114,6 +114,59 @@ autoUpdater.on('error', (error) => {
   console.error('Automatic update check failed:', error);
 });
 
+function registerPlaybackCookieHandler() {
+  ipcMain.handle('playback:set-cookies', async (_event, rawUrl, rawCookieHeader) => {
+    try {
+      const target = new URL(typeof rawUrl === 'string' ? rawUrl : '');
+      if (!['http:', 'https:'].includes(target.protocol)) {
+        return { ok: false, count: 0, error: 'Playback cookies require an HTTP(S) stream URL.' };
+      }
+      const cookieHeader = typeof rawCookieHeader === 'string' ? rawCookieHeader : '';
+      const pairs = cookieHeader.split(';').map(part => part.trim()).filter(Boolean);
+      const acl = cookieHeader.match(/(?:^|~)acl=([^~;]+)/i)?.[1];
+      let cookiePath = acl ? decodeURIComponent(acl).replace(/\\*.*$/, '') : new URL('.', target).pathname;
+      if (!cookiePath.startsWith('/')) cookiePath = '/';
+      if (!cookiePath.endsWith('/')) cookiePath += '/';
+      if (!target.pathname.startsWith(cookiePath)) {
+        return { ok: false, count: 0, error: 'The stream authorization cookie does not match this URL path.' };
+      }
+
+      const expires = Number(cookieHeader.match(/(?:^|~)exp=(\\d+)/i)?.[1] || 0);
+      if (expires && expires <= Date.now() / 1000) {
+        return { ok: false, count: 0, error: 'The stream authorization cookie has expired. Refresh the playlist and retry.' };
+      }
+
+      let count = 0;
+      for (const pair of pairs) {
+        const separator = pair.indexOf('=');
+        if (separator <= 0) continue;
+        const name = pair.slice(0, separator).trim();
+        const value = pair.slice(separator + 1).trim();
+        if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || /[\\r\\n;]/.test(value)) continue;
+        const details = {
+          url: target.origin + cookiePath,
+          name,
+          value,
+          path: cookiePath,
+          secure: target.protocol === 'https:',
+          httpOnly: true,
+          sameSite: 'no_restriction',
+          ...(expires ? { expirationDate: expires } : {}),
+        };
+        await session.defaultSession.cookies.set(details);
+        count++;
+      }
+      return { ok: count > 0, count, error: count ? undefined : 'No valid authorization cookies were found.' };
+    } catch (error) {
+      return {
+        ok: false,
+        count: 0,
+        error: error instanceof Error ? error.message : 'Could not install the stream authorization cookie.',
+      };
+    }
+  });
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1400,
@@ -159,6 +212,7 @@ app.whenReady().then(async () => {
     applyDnsSettings(dnsSettings);
   }
   registerDnsHandlers();
+  registerPlaybackCookieHandler();
   createWindow();
 
   if (app.isPackaged) {
