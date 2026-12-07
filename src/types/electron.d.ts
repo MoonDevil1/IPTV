@@ -20,6 +20,7 @@ declare global {
       getDnsSettings: () => Promise<DnsSettings>;
       setDnsSettings: (settings: DnsSettings) => Promise<{ settings: DnsSettings }>;
       testDns: (host: string) => Promise<DnsTestResult>;
+      setPlaybackCookies: (url: string, cookieHeader: string) => Promise<{ ok: boolean; count: number; error?: string }>;
     };
   }
 }
