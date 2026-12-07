@@ -142,7 +142,7 @@ function registerPlaybackCookieHandler() {
         if (separator <= 0) continue;
         const name = pair.slice(0, separator).trim();
         const value = pair.slice(separator + 1).trim();
-        if (!/^[!#$%&'*+.^_\`|~0-9A-Za-z-]+$/.test(name) || /[\r\n;]/.test(value)) continue;
+        if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || /[\r\n;]/.test(value)) continue;
         const details = {
           url: target.origin + cookiePath,
           name,
