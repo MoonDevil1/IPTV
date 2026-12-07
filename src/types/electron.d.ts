@@ -20,6 +20,8 @@ declare global {
       getDnsSettings: () => Promise<DnsSettings>;
       setDnsSettings: (settings: DnsSettings) => Promise<{ settings: DnsSettings }>;
       testDns: (host: string) => Promise<DnsTestResult>;
+      setStreamHeaders: (url: string, headers: Record<string, string>) => Promise<{ ok: boolean }>;
+      clearStreamHeaders: () => Promise<{ ok: boolean }>;
     };
   }
 }

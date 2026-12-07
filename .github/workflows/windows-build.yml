@@ -26,6 +26,8 @@ jobs:
         run: npm install
       - name: Test playlist parser regressions
         run: npm run test:parser
+      - name: Test scoped stream headers
+        run: npm run test:stream-headers
       - name: Type-check and build web app
         run: npm run build
       - name: Package Windows installer (pull requests)
