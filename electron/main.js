@@ -143,7 +143,8 @@ function registerStreamHeaderHandlers() {
 
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
     const active = activeStreamHeaders;
-    if (details.webContentsId !== active.webContentsId || !active.origin || !Object.keys(active.headers).length ||
+    const requestWebContentsId = details.webContentsId ?? details.webContents?.id;
+    if (requestWebContentsId !== active.webContentsId || !active.origin || !Object.keys(active.headers).length ||
       !['xhr', 'media'].includes(details.resourceType)) {
       callback({ requestHeaders: details.requestHeaders });
       return;
