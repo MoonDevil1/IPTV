@@ -21,6 +21,8 @@ const DNS_ENDPOINTS = Object.freeze({
 
 let dnsSettings = { ...DNS_DEFAULTS };
 
+let activeStreamHeaders = { webContentsId: -1, origin: '', headers: {} };
+
 function normalizeDnsSettings(value) {
   if (!value || typeof value !== 'object') throw new Error('Invalid DNS settings.');
   const mode = ['system', 'automatic', 'secure'].includes(value.mode) ? value.mode : null;
@@ -114,6 +116,58 @@ autoUpdater.on('error', (error) => {
   console.error('Automatic update check failed:', error);
 });
 
+
+function normalizeStreamHeaders(rawUrl, rawHeaders) {
+  const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!url) return { origin: '', headers: {} };
+
+  const parsed = new URL(url);
+  if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Stream URL must use HTTP or HTTPS.');
+
+  const headers = {};
+  if (rawHeaders && typeof rawHeaders === 'object' && !Array.isArray(rawHeaders)) {
+    for (const [name, value] of Object.entries(rawHeaders)) {
+      if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || /^(host|content-length|connection|transfer-encoding|accept-encoding|proxy-connection|cookie2)$/i.test(name) || /^sec-/i.test(name)) continue;
+      if (typeof value === 'string' && value.length <= 8192 && !/[\\r\\n]/.test(value)) headers[name] = value;
+    }
+  }
+  return { origin: parsed.origin, headers };
+}
+
+function registerStreamHeaderHandlers() {
+  ipcMain.handle('stream:set-headers', (event, url, headers) => {
+    const normalized = normalizeStreamHeaders(url, headers);
+    activeStreamHeaders = { webContentsId: event.sender.id, ...normalized };
+    return { ok: true };
+  });
+
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+    const active = activeStreamHeaders;
+    if (details.webContentsId !== active.webContentsId || !active.origin || !Object.keys(active.headers).length ||
+      !['xhr', 'media'].includes(details.resourceType)) {
+      callback({ requestHeaders: details.requestHeaders });
+      return;
+    }
+
+    try {
+      if (new URL(details.url).origin !== active.origin) {
+        callback({ requestHeaders: details.requestHeaders });
+        return;
+      }
+      const requestHeaders = { ...details.requestHeaders };
+      for (const [name, value] of Object.entries(active.headers)) {
+        for (const existing of Object.keys(requestHeaders)) {
+          if (existing.toLowerCase() === name.toLowerCase()) delete requestHeaders[existing];
+        }
+        requestHeaders[name] = value;
+      }
+      callback({ requestHeaders });
+    } catch {
+      callback({ requestHeaders: details.requestHeaders });
+    }
+  });
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1400,
@@ -159,6 +213,7 @@ app.whenReady().then(async () => {
     applyDnsSettings(dnsSettings);
   }
   registerDnsHandlers();
+  registerStreamHeaderHandlers();
   createWindow();
 
   if (app.isPackaged) {
