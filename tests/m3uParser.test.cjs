@@ -54,3 +54,25 @@ test('LiveTGTV escaped M3U fields keep MPD, ClearKey, cookie and signed URL data
   assert.equal(channels[0].sources[1].licenseKey, '11111111111111111111111111111111:22222222222222222222222222222222');
   assert.notEqual(channels[0].sources[0].id, channels[0].sources[1].id);
 });
+
+test('declared DASH type and HD source credentials survive extensionless manifest URLs', () => {
+  const playlist = [
+    '#EXTM3U',
+    '#EXTINF:-1 tvg-name="&Pictures HD" group-title="Movies" type="dash",&Pictures HD',
+    '#KODIPROP:inputstream.adaptive.license_type=clearkey',
+    '#KODIPROP:inputstream.adaptive.license_key=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:11111111111111111111111111111111,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:22222222222222222222222222222222,cccccccccccccccccccccccccccccccc:33333333333333333333333333333333',
+    '#EXTVLCOPT:http-user-agent=PlayTV/7.1.5',
+    '#EXTHTTP:{"cookie":"hd-session=valid"}',
+    'https://cdn.example/live/manifest?token=sample',
+  ].join('\n');
+
+  const [channel] = parseM3U(playlist);
+  assert.ok(channel);
+  assert.equal(channel.name, '&Pictures HD');
+  assert.equal(channel.manifestType, 'mpd');
+  assert.equal(channel.sources[0].manifestType, 'mpd');
+  assert.equal(channel.sources[0].headers['User-Agent'], 'PlayTV/7.1.5');
+  assert.equal(channel.sources[0].headers.Cookie, 'hd-session=valid');
+  assert.equal(channel.sources[0].licenseKey?.split(',').length, 3);
+  assert.equal(channel.url, 'https://cdn.example/live/manifest?token=sample');
+});
