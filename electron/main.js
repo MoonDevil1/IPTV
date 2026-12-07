@@ -2,6 +2,7 @@ const { app, BrowserWindow, session, dialog, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('node:fs/promises');
 const { autoUpdater } = require('electron-updater');
+const { buildStreamHeaderRule, headersForStreamRequest } = require('./streamHeaders');
 
 autoUpdater.autoDownload = true;
 autoUpdater.autoInstallOnAppQuit = true;
@@ -20,6 +21,7 @@ const DNS_ENDPOINTS = Object.freeze({
 });
 
 let dnsSettings = { ...DNS_DEFAULTS };
+let activeStreamHeaderRule = null;
 
 function normalizeDnsSettings(value) {
   if (!value || typeof value !== 'object') throw new Error('Invalid DNS settings.');
@@ -97,6 +99,19 @@ function registerDnsHandlers() {
   });
 }
 
+
+function registerStreamHeaderHandlers() {
+  ipcMain.handle('stream:set-headers', (_event, url, headers) => {
+    activeStreamHeaderRule = buildStreamHeaderRule(url, headers);
+    return { ok: true };
+  });
+
+  ipcMain.handle('stream:clear-headers', () => {
+    activeStreamHeaderRule = null;
+    return { ok: true };
+  });
+}
+
 autoUpdater.on('update-downloaded', async (info) => {
   const result = await dialog.showMessageBox({
     type: 'info',
@@ -131,6 +146,31 @@ function createWindow() {
     },
   });
 
+  session.defaultSession.webRequest.onBeforeSendHeaders(
+    { urls: ['http://*/*', 'https://*/*'] },
+    (details, callback) => {
+      if ((details.webContentsId && details.webContentsId !== win.webContents.id) || details.method === 'OPTIONS') {
+        callback({});
+        return;
+      }
+
+      const streamHeaders = headersForStreamRequest(details.url, activeStreamHeaderRule);
+      if (!streamHeaders) {
+        callback({});
+        return;
+      }
+
+      const requestHeaders = { ...details.requestHeaders };
+      for (const [name, value] of Object.entries(streamHeaders)) {
+        for (const existing of Object.keys(requestHeaders)) {
+          if (existing.toLowerCase() === name.toLowerCase()) delete requestHeaders[existing];
+        }
+        requestHeaders[name] = value;
+      }
+      callback({ requestHeaders });
+    },
+  );
+
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
       responseHeaders: {
@@ -159,6 +199,7 @@ app.whenReady().then(async () => {
     applyDnsSettings(dnsSettings);
   }
   registerDnsHandlers();
+  registerStreamHeaderHandlers();
   createWindow();
 
   if (app.isPackaged) {
