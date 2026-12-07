@@ -245,11 +245,11 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   text-align: center;
 }
 .vega-state-content { display: flex; max-width: 600px; flex-direction: column; align-items: center; }
-.vega-loading-icon { margin-bottom: 15px; color: #eee; animation: vega-spin 1s linear infinite; }
+.vega-loading-icon { margin-bottom: 12px; color: #ddd; animation: vega-spin 1s linear infinite; }
 @keyframes vega-spin { to { transform: rotate(360deg); } }
-.vega-state-content > p { margin-top: 10px; color: #bdbdbd; font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
-.vega-state-content > span { margin-top: 5px; color: #777; font-size: 10px; }
-.vega-state-content h2 { margin-top: 12px; color: #f4f4f4; font-size: 16px; font-weight: 650; }
+.vega-state-content > p { margin-top: 10px; color: #bdbdbd; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.vega-state-content > span { margin-top: 5px; color: #929292; font-size: 12px; }
+.vega-state-content h2 { margin-top: 12px; color: #f4f4f4; font-size: 18px; font-weight: 500; }
 .vega-error-icon { color: #eee; }
 .vega-error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; margin-top: 18px; }
 .vega-primary-button, .vega-secondary-button {
@@ -260,8 +260,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   gap: 8px;
   border-radius: 7px;
   padding: 0 14px;
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 500;
 }
 .vega-primary-button { background: #eee; color: #090909; }
 .vega-primary-button:hover { background: #fff; }
@@ -278,12 +278,12 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   background: rgba(0,0,0,.82);
   padding: 14px 16px;
 }
-.vega-programme-top { display: flex; align-items: center; gap: 10px; color: #999; font-size: 10px; font-variant-numeric: tabular-nums; }
-.vega-programme-live { border: 1px solid #777; border-radius: 3px; padding: 2px 5px; color: #eee; font-size: 8px; font-weight: 700; letter-spacing: .1em; }
+.vega-programme-top { display: flex; align-items: center; gap: 10px; color: #999; font-size: 12px; font-variant-numeric: tabular-nums; }
+.vega-programme-live { border: 1px solid #555; border-radius: 4px; padding: 3px 6px; color: #eee; font-size: 10px; font-weight: 500; }
 .vega-programme-title { margin-top: 10px; color: #f2f2f2; font-size: 13px; font-weight: 600; }
 .vega-programme-track { height: 3px; margin-top: 11px; overflow: hidden; border-radius: 5px; background: #383838; }
 .vega-programme-track span { display: block; height: 100%; background: #eee; }
-.vega-programme-next { margin-top: 9px; color: #818181; font-size: 10px; }
+.vega-programme-next { margin-top: 9px; color: #929292; font-size: 12px; }
 .vega-programme-next strong { margin-left: 5px; color: #cfcfcf; font-weight: 500; }
 
 .vega-player-dock {
@@ -316,15 +316,14 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   border-radius: 50%;
   background: #ededed;
   color: #080808;
-  box-shadow: 0 5px 18px rgba(255,255,255,.1);
   transition: background 140ms ease;
 }
-.vega-play-button:hover { transform: scale(1.05); background: #fff; }
-.vega-embed-status { border: 1px solid #393939; border-radius: 999px; padding: 9px 14px; color: #bbb; font-size: 10px; }
+.vega-play-button:hover { background: #fff; }
+.vega-embed-status { border: 1px solid #393939; border-radius: 6px; padding: 9px 14px; color: #bbb; font-size: 11px; }
 .vega-dock-actions { justify-content: flex-end; }
 .vega-volume-control { display: flex; align-items: center; gap: 9px; color: #c8c8c8; }
 .vega-volume-control input { width: 78px; accent-color: #eee; cursor: pointer; }
-.vega-volume-control span { min-width: 30px; color: #888; font-size: 9px; font-variant-numeric: tabular-nums; }
+.vega-volume-control span { min-width: 30px; color: #929292; font-size: 11px; font-variant-numeric: tabular-nums; }
 
 .vega-controls-hidden .vega-player-top {
   opacity: 0;
@@ -349,9 +348,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   flex-direction: column;
   border-left: 1px solid #333;
   background: rgba(12,12,12,.985);
-  box-shadow: -22px 0 70px rgba(0,0,0,.6);
   transform: translateX(102%);
-  transition: transform 260ms cubic-bezier(.2,.8,.2,1);
+  transition: transform 220ms cubic-bezier(.22,1,.36,1);
 }
 .vega-side-panel.visible { transform: translateX(0); }
 .vega-panel-backdrop {
@@ -368,18 +366,18 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .vega-panel-tabs { display: flex; gap: 4px; border-bottom: 1px solid #292929; padding: 10px 14px; }
 .vega-panel-tabs button {
   display: flex;
-  min-height: 32px;
+  min-height: 36px;
   align-items: center;
   gap: 7px;
   border: 1px solid transparent;
   border-radius: 6px;
   padding: 0 10px;
   color: #999;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
 }
 .vega-panel-tabs button.active { border-color: #444; background: #242424; color: #f2f2f2; }
-.vega-panel-tabs span { color: #777; font-size: 9px; font-variant-numeric: tabular-nums; }
+.vega-panel-tabs span { color: #929292; font-size: 11px; font-variant-numeric: tabular-nums; }
 .vega-panel-filters { display: grid; grid-template-columns: 1fr auto; gap: 8px; border-bottom: 1px solid #242424; padding: 12px; }
 .vega-search { display: flex; min-width: 0; height: 36px; grid-column: 1 / -1; align-items: center; gap: 8px; border: 1px solid #343434; border-radius: 6px; background: #080808; padding: 0 10px; color: #777; }
 .vega-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #eee; font-size: 11px; }
@@ -392,18 +390,18 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .vega-channel-row:hover { background: #1b1b1b; }
 .vega-channel-row.selected { border-color: #444; background: #202020; }
 .vega-channel-select { display: flex; min-width: 0; flex: 1; align-items: center; gap: 10px; padding: 4px; text-align: left; }
-.vega-channel-index { width: 20px; flex: 0 0 20px; color: #555; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 9px; font-variant-numeric: tabular-nums; }
+.vega-channel-index { width: 24px; flex: 0 0 24px; color: #777; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; font-variant-numeric: tabular-nums; }
 .vega-row-logo { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; overflow: hidden; border: 1px solid #343434; border-radius: 6px; background: #0b0b0b; color: #aaa; font-size: 12px; font-weight: 650; }
 .vega-row-logo img { width: 100%; height: 100%; object-fit: contain; padding: 3px; }
 .vega-row-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; text-align: left; }
-.vega-row-copy strong { overflow: hidden; color: #e7e7e7; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.vega-row-copy small { overflow: hidden; color: #777; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
-.vega-row-copy em { color: #909090; font-size: 9px; font-style: normal; }
+.vega-row-copy strong { overflow: hidden; color: #e7e7e7; font-size: 13px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.vega-row-copy small { overflow: hidden; color: #929292; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.vega-row-copy em { color: #929292; font-size: 11px; font-style: normal; }
 .vega-row-favorite { display: grid; width: 31px; height: 31px; flex: 0 0 31px; place-items: center; border-radius: 5px; color: #666; }
 .vega-row-favorite:hover { background: #333; color: #eee; }
 .vega-row-favorite.active { color: #eee; }
 .vega-source-list { padding-top: 10px; }
-.vega-panel-note { border-bottom: 1px solid #262626; padding: 12px 15px; color: #888; font-size: 10px; line-height: 1.6; }
+.vega-panel-note { border-bottom: 1px solid #262626; padding: 12px 15px; color: #929292; font-size: 12px; line-height: 1.6; }
 .vega-source-row { display: flex; width: 100%; min-height: 66px; align-items: center; gap: 11px; border: 1px solid transparent; border-radius: 7px; padding: 9px 10px; color: #aaa; text-align: left; }
 .vega-source-row:hover { background: #1c1c1c; }
 .vega-source-row.selected { border-color: #424242; background: #222; }
