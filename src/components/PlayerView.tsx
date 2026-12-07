@@ -113,6 +113,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
   const [needsPlay, setNeedsPlay] = useState(false);
   const [volumePercent, setVolumePercent] = useState(100);
   const headersRef = useRef<Record<string, string>>(channel.headers || {});
+  const sourceOriginRef = useRef('');
   const channelHeadersKey = JSON.stringify(channel.headers || {});
   const channelSourcesKey = JSON.stringify(channel.sources || []);
   const [search, setSearch] = useState('');
@@ -186,7 +187,11 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       const player = new shaka.Player(videoRef.current);
       playerRef.current = player;
       player.getNetworkingEngine()?.registerRequestFilter((_type: any, request: any) => {
-        Object.assign(request.headers, headersRef.current);
+        try {
+          if (sourceOriginRef.current && new URL(request.uris[0]).origin === sourceOriginRef.current) {
+            Object.assign(request.headers, headersRef.current);
+          }
+        } catch { /* Ignore non-URL requests; Electron handles scoped media headers. */ }
       });
       player.addEventListener('error', async (event: any) => {
         const detail = event.detail;
@@ -265,7 +270,8 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       setAudioLabel('Auto');
       setQualityLabel('Auto');
       setSubtitleLabel('Off');
-      await window.premiumIptv?.setStreamHeaders('', {});
+      sourceOriginRef.current = '';
+      try { await window.premiumIptv?.setStreamHeaders('', {}); } catch { /* Shaka retains its same-origin header fallback. */ }
 
       // Resolve fresh signed links just before playback; never persist expired URLs.
       const sourceIds = Array.from(new Set([
@@ -330,7 +336,8 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       setAvailableSources(candidates);
       if (!candidates.length) {
         if (providerEmbedUrl) {
-          await window.premiumIptv?.setStreamHeaders('', {});
+          sourceOriginRef.current = '';
+          try { await window.premiumIptv?.setStreamHeaders('', {}); } catch { /* Embedded playback does not use app stream headers. */ }
           await player.unload().catch(() => {});
           const previousVideo = videoRef.current;
           if (previousVideo) {
@@ -369,8 +376,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         headersRef.current = headers;
 
         try {
+          sourceOriginRef.current = new URL(source.url).origin;
           try { await window.premiumIptv?.setStreamHeaders(source.url, headers); }
-          catch (error) { console.warn('Electron could not forward stream headers; continuing with Shaka request headers.', error); }
+          catch (error) { console.warn('Electron could not forward stream headers; continuing with same-origin Shaka headers.', error); }
           if (request !== requestRef.current) return;
           const drmConfig = await buildShakaDrmConfig(source.drm);
           if (request !== requestRef.current) return;
@@ -473,8 +481,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
           return `${label}: ${reason}`;
         })
         .join(' · ');
+      sourceOriginRef.current = '';
+      try { await window.premiumIptv?.setStreamHeaders('', {}); } catch { /* No app-managed media source remains active. */ }
       if (providerEmbedUrl) {
-        await window.premiumIptv?.setStreamHeaders('', {});
         setIframeUrl(providerEmbedUrl);
         setActiveSourceId('embed');
         setActiveServer('TG TV embedded player');
@@ -815,7 +824,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
                 {selected ? <Check size={16} /> : failed ? <AlertCircle size={15} className="vega-source-error" /> : <Server size={14} className="vega-source-arrow" />}
               </button>;
             })}
-            {embedUrl && <button onClick={() => { void window.premiumIptv?.setStreamHeaders('', {}); setIframeUrl(embedUrl); setActiveSourceId('embed'); setActiveServer('TG TV embedded player'); setPlaybackError(''); setIsPlaylistOpen(false); }} className={`vega-source-row ${activeSourceId === 'embed' ? 'selected' : ''}`}>
+            {embedUrl && <button onClick={() => { sourceOriginRef.current = ''; void window.premiumIptv?.setStreamHeaders('', {}); setIframeUrl(embedUrl); setActiveSourceId('embed'); setActiveServer('TG TV embedded player'); setPlaybackError(''); setIsPlaylistOpen(false); }} className={`vega-source-row ${activeSourceId === 'embed' ? 'selected' : ''}`}>
               <span className="vega-source-icon"><Server size={16} /></span>
               <span className="vega-row-copy"><strong>Official TG TV player</strong><small>Website embed fallback</small><em>{activeSourceId === 'embed' ? 'Currently selected' : 'Use the embedded player'}</em></span>
               {activeSourceId === 'embed' ? <Check size={16} /> : <Server size={14} />}
