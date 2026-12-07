@@ -186,7 +186,10 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       const player = new shaka.Player(videoRef.current);
       playerRef.current = player;
       player.getNetworkingEngine()?.registerRequestFilter((_type: any, request: any) => {
-        Object.assign(request.headers, headersRef.current);
+        const safeHeaders = Object.fromEntries(
+          Object.entries(headersRef.current).filter(([name]) => name.toLowerCase() !== 'cookie')
+        );
+        Object.assign(request.headers, safeHeaders);
       });
       player.addEventListener('error', async (event: any) => {
         const detail = event.detail;
@@ -367,6 +370,15 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         headersRef.current = headers;
 
         try {
+          const cookieHeader = Object.entries(headers).find(([name]) => name.toLowerCase() === 'cookie')?.[1];
+          if (cookieHeader) {
+            if (!window.premiumIptv?.setPlaybackCookies) {
+              throw new Error('The Electron authorization-cookie bridge is unavailable in this build.');
+            }
+            const cookieResult = await window.premiumIptv.setPlaybackCookies(source.url, cookieHeader);
+            if (!cookieResult.ok) throw new Error(cookieResult.error || 'Could not install the stream authorization cookie.');
+          }
+
           const drmConfig = await buildShakaDrmConfig(source.drm);
           if (request !== requestRef.current) return;
 
