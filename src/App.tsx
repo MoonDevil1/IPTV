@@ -56,6 +56,7 @@ export default function App() {
         console.warn('Playlist authorization refresh failed; keeping current channel data.', error);
       }
     };
+    void refreshLiveMetadata();
     const timer = window.setInterval(refreshLiveMetadata, 4 * 60 * 1000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [view, currentPlaylist?.url]);
