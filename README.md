@@ -17,7 +17,7 @@ Download the latest published installer from the [GitHub Releases page](https://
 - M3U entries with repeated channel names are grouped into one channel while retaining every unique URL as an alternative source.
 - LiveTGTV V1 sources and V2 verified relay servers are collected; playback tries available sources sequentially and falls back to playlist entries.
 - Fresh signed stream URLs are requested at playback time, rather than saving temporary URLs to the library.
-- Per-source HTTP headers, cookies, User-Agent, Referer, ClearKey and manifest metadata are preserved.
+- Per-source Cookie, User-Agent and Referer headers are applied only to the matching stream folder; ClearKey pairs and manifest metadata are preserved.
 - Audio language, subtitle, quality, fullscreen, mouse-wheel volume and EPG now/next controls.
 - Keyboard shortcuts: Space (play/pause), M (mute), F (fullscreen), Up/Down (volume), Page Up/Down (previous/next channel), Escape (close overlays).
 - App-level DNS-over-HTTPS configuration with Cloudflare, Google, Quad9 and custom HTTPS resolver support.
