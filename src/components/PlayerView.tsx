@@ -265,6 +265,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       setAudioLabel('Auto');
       setQualityLabel('Auto');
       setSubtitleLabel('Off');
+      await window.premiumIptv?.setStreamHeaders('', {});
 
       // Resolve fresh signed links just before playback; never persist expired URLs.
       const sourceIds = Array.from(new Set([
@@ -329,6 +330,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       setAvailableSources(candidates);
       if (!candidates.length) {
         if (providerEmbedUrl) {
+          await window.premiumIptv?.setStreamHeaders('', {});
           await player.unload().catch(() => {});
           const previousVideo = videoRef.current;
           if (previousVideo) {
@@ -367,6 +369,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         headersRef.current = headers;
 
         try {
+          try { await window.premiumIptv?.setStreamHeaders(source.url, headers); }
+          catch (error) { console.warn('Electron could not forward stream headers; continuing with Shaka request headers.', error); }
+          if (request !== requestRef.current) return;
           const drmConfig = await buildShakaDrmConfig(source.drm);
           if (request !== requestRef.current) return;
 
@@ -469,6 +474,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         })
         .join(' · ');
       if (providerEmbedUrl) {
+        await window.premiumIptv?.setStreamHeaders('', {});
         setIframeUrl(providerEmbedUrl);
         setActiveSourceId('embed');
         setActiveServer('TG TV embedded player');
@@ -662,7 +668,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
           </div>
           <div className="vega-channel-heading">
             <div className="vega-channel-title">{channel.name}</div>
-            <div className="vega-channel-meta"><span className="vega-live-dot" /> LIVE <span className="vega-meta-separator">·</span> {channel.category || 'Live TV'}{activeServer ? <><span className="vega-meta-separator">·</span> {activeServer}</> : null}</div>
+            <div className="vega-channel-meta"><span className="vega-live-dot" /> Live <span className="vega-meta-separator">·</span> {channel.category || 'Live TV'}{activeServer ? <><span className="vega-meta-separator">·</span> {activeServer}</> : null}</div>
           </div>
         </div>
         <div className="vega-top-actions">
@@ -809,7 +815,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
                 {selected ? <Check size={16} /> : failed ? <AlertCircle size={15} className="vega-source-error" /> : <Server size={14} className="vega-source-arrow" />}
               </button>;
             })}
-            {embedUrl && <button onClick={() => { setIframeUrl(embedUrl); setActiveSourceId('embed'); setActiveServer('TG TV embedded player'); setPlaybackError(''); setIsPlaylistOpen(false); }} className={`vega-source-row ${activeSourceId === 'embed' ? 'selected' : ''}`}>
+            {embedUrl && <button onClick={() => { void window.premiumIptv?.setStreamHeaders('', {}); setIframeUrl(embedUrl); setActiveSourceId('embed'); setActiveServer('TG TV embedded player'); setPlaybackError(''); setIsPlaylistOpen(false); }} className={`vega-source-row ${activeSourceId === 'embed' ? 'selected' : ''}`}>
               <span className="vega-source-icon"><Server size={16} /></span>
               <span className="vega-row-copy"><strong>Official TG TV player</strong><small>Website embed fallback</small><em>{activeSourceId === 'embed' ? 'Currently selected' : 'Use the embedded player'}</em></span>
               {activeSourceId === 'embed' ? <Check size={16} /> : <Server size={14} />}
