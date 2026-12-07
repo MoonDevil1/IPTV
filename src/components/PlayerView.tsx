@@ -6,6 +6,8 @@ import { fetchEPG, EPGData } from '../utils/epg';
 import { resolveStream, ResolvedStream } from '../utils/liveTgProvider';
 import { buildShakaDrmConfig } from '../utils/streamDrm';
 
+const ELECTRON_MANAGED_HEADERS = new Set(['cookie', 'user-agent', 'referer']);
+
 function base64UrlToHex(value: string): string {
   try {
     const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
@@ -68,6 +70,22 @@ async function diagnoseDrmKeySystems() {
 }
 
 async function describeShakaError(detail: any) {
+  if (detail?.code === 1001 && Array.isArray(detail.data)) {
+    const status = Number(detail.data[1]);
+    if (Number.isInteger(status) && status >= 400 && status <= 599) {
+      let host = '';
+      try { host = new URL(String(detail.data[0])).hostname; } catch { /* Keep the message generic. */ }
+      const reason = status === 403
+        ? 'The server rejected this request; its signed access token or required headers may be invalid or expired.'
+        : status === 404
+        ? 'The requested stream resource was not found.'
+        : 'The stream server rejected the request.';
+      return `HTTP ${status}${host ? ` from ${host}` : ''}. ${reason}`;
+    }
+  }
+  if (detail?.code === 1002) {
+    return 'The browser could not complete a stream request. This is usually a CORS or network-level failure.';
+  }
   if (detail?.code !== 6001) {
     return detail?.message || 'The stream could not be played.';
   }
@@ -142,7 +160,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
     (!search || ch.name.toLowerCase().includes(search.toLowerCase()))
   ), [channels, category, favoriteOnly, favorites, search]);
 
-  const channelRowHeight = 61;
+  const channelRowHeight = 60;
   const channelListStart = Math.max(0, Math.floor(channelListScrollTop / channelRowHeight) - 8);
   const channelListEnd = Math.min(visibleChannels.length, channelListStart + 28);
   const windowedChannels = visibleChannels.slice(channelListStart, channelListEnd);
@@ -186,7 +204,9 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       const player = new shaka.Player(videoRef.current);
       playerRef.current = player;
       player.getNetworkingEngine()?.registerRequestFilter((_type: any, request: any) => {
-        Object.assign(request.headers, headersRef.current);
+        for (const [name, value] of Object.entries(headersRef.current)) {
+          if (!ELECTRON_MANAGED_HEADERS.has(name.toLowerCase())) request.headers[name] = value;
+        }
       });
       player.addEventListener('error', async (event: any) => {
         const detail = event.detail;
@@ -249,6 +269,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
 
   const loadStream = async (player: shaka.Player, preferredSourceId?: string) => {
     const request = ++requestRef.current;
+    await window.premiumIptv?.clearStreamHeaders().catch(() => {});
     setPlaybackError('');
     setIsLoading(true);
     setNeedsPlay(false);
@@ -367,6 +388,10 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         headersRef.current = headers;
 
         try {
+          await window.premiumIptv?.setStreamHeaders(source.url, headers).catch(error => {
+            console.warn('Could not apply restricted stream headers:', error);
+          });
+          if (request !== requestRef.current) return;
           const drmConfig = await buildShakaDrmConfig(source.drm);
           if (request !== requestRef.current) return;
 
@@ -468,6 +493,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
           return `${label}: ${reason}`;
         })
         .join(' · ');
+      await window.premiumIptv?.clearStreamHeaders().catch(() => {});
       if (providerEmbedUrl) {
         setIframeUrl(providerEmbedUrl);
         setActiveSourceId('embed');
@@ -483,6 +509,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
       setIsLoading(false);
     } catch (error: any) {
       if (request !== requestRef.current) return;
+      await window.premiumIptv?.clearStreamHeaders().catch(() => {});
       fallbackInProgressRef.current = false;
       console.error('Error loading stream:', error);
       const message = await describeShakaError(error);
@@ -721,7 +748,7 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
         </div>}
 
         {epgData?.current && !iframeUrl && !playbackError && !isLoading && <div className="vega-programme">
-          <div className="vega-programme-top"><span className="vega-programme-live">LIVE</span><span>{formatTime(epgData.current.start)} – {formatTime(epgData.current.stop)}</span></div>
+          <div className="vega-programme-top"><span className="vega-programme-live">Live</span><span>{formatTime(epgData.current.start)} – {formatTime(epgData.current.stop)}</span></div>
           <div className="vega-programme-title">{epgData.current.title}</div>
           <div className="vega-programme-track"><span style={{ width: `${epgData.progress}%` }} /></div>
           {epgData.next && <div className="vega-programme-next">Up next <strong>{epgData.next.title}</strong> · {formatTime(epgData.next.start)}</div>}
@@ -752,18 +779,18 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
             <span>{volumePercent}%</span>
           </label>}
           <button onClick={() => { setDrawerTab('channels'); setIsPlaylistOpen(true); }} className="vega-pill-button" title="Browse channels"><List size={15} /><span>Channels</span></button>
-          <button onClick={() => { setDrawerTab('sources'); setIsPlaylistOpen(true); }} className="vega-pill-button" title="Select playback source"><Server size={15} /><span>Servers</span></button>
+          <button onClick={() => { setDrawerTab('sources'); setIsPlaylistOpen(true); }} className="vega-pill-button" title="Select playback source"><Server size={15} /><span>Sources</span></button>
         </div>
       </div>
 
       <div className={`vega-side-panel ${isPlaylistOpen ? 'visible' : ''}`} aria-hidden={!isPlaylistOpen}>
         <div className="vega-panel-header">
-          <div><span className="vega-panel-eyebrow">Live library</span><h2>{drawerTab === 'channels' ? 'Channels' : 'Playback sources'}</h2></div>
+          <div><span className="vega-panel-eyebrow">Channel library</span><h2>{drawerTab === 'channels' ? 'Channels' : 'Playback sources'}</h2></div>
           <button onClick={() => setIsPlaylistOpen(false)} className="vega-icon-button" aria-label="Close panel"><X size={18} /></button>
         </div>
         <div className="vega-panel-tabs">
           <button onClick={() => setDrawerTab('channels')} className={drawerTab === 'channels' ? 'active' : ''}>Channels <span>{channels.length}</span></button>
-          <button onClick={() => setDrawerTab('sources')} className={drawerTab === 'sources' ? 'active' : ''}>Servers <span>{availableSources.length}</span></button>
+          <button onClick={() => setDrawerTab('sources')} className={drawerTab === 'sources' ? 'active' : ''}>Sources <span>{availableSources.length}</span></button>
         </div>
 
         {drawerTab === 'channels' ? <>
@@ -809,12 +836,12 @@ export default function PlayerView({ channel, channels, onBack, onChannelChange,
                 {selected ? <Check size={16} /> : failed ? <AlertCircle size={15} className="vega-source-error" /> : <Server size={14} className="vega-source-arrow" />}
               </button>;
             })}
-            {embedUrl && <button onClick={() => { setIframeUrl(embedUrl); setActiveSourceId('embed'); setActiveServer('TG TV embedded player'); setPlaybackError(''); setIsPlaylistOpen(false); }} className={`vega-source-row ${activeSourceId === 'embed' ? 'selected' : ''}`}>
+            {embedUrl && <button onClick={() => { void window.premiumIptv?.clearStreamHeaders().catch(() => {}); setIframeUrl(embedUrl); setActiveSourceId('embed'); setActiveServer('TG TV embedded player'); setPlaybackError(''); setIsPlaylistOpen(false); }} className={`vega-source-row ${activeSourceId === 'embed' ? 'selected' : ''}`}>
               <span className="vega-source-icon"><Server size={16} /></span>
               <span className="vega-row-copy"><strong>Official TG TV player</strong><small>Website embed fallback</small><em>{activeSourceId === 'embed' ? 'Currently selected' : 'Use the embedded player'}</em></span>
               {activeSourceId === 'embed' ? <Check size={16} /> : <Server size={14} />}
             </button>}
-            {!availableSources.length && !embedUrl && <div className="vega-empty-state">Source list is loading. Retry the channel to refresh its available servers.</div>}
+            {!availableSources.length && !embedUrl && <div className="vega-empty-state">Source list is loading. Retry the channel to refresh its available sources.</div>}
           </div>
         </>}
       </div>
