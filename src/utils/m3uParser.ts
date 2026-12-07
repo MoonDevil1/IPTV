@@ -140,7 +140,7 @@ export function parseM3U(content: string): Channel[] {
         server: attribute(line, 'server') || attribute(line, 'server-name') || attribute(line, 'source-name') || '',
         quality: attribute(line, 'quality'),
         tags: parseTags(attribute(line, 'tags') || attribute(line, 'tag')),
-        manifestType: '',
+        manifestType: ({ dash: 'mpd', mpd: 'mpd', hls: 'hls', m3u8: 'hls', mp4: 'mp4' } as Record<string, string>)[attribute(line, 'type').toLowerCase()] || '',
         licenseKey: null,
         headers: {},
       };
