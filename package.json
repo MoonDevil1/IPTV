@@ -1,6 +1,6 @@
 {
   "name": "premium-iptv-app",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "private": true,
   "main": "electron/main.js",
   "scripts": {
@@ -9,7 +9,8 @@
     "electron:dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
     "electron:build": "npm run build && node scripts/generate-icon.js && electron-builder --win nsis",
     "preview": "vite preview --host 127.0.0.1",
-    "test:parser": "node --test tests/m3uParser.test.cjs"
+    "test:parser": "node --test tests/m3uParser.test.cjs",
+    "test:stream-headers": "node --test tests/streamHeaders.test.cjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
